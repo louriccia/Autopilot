@@ -77,7 +77,7 @@ exports.receipt = ({ item, kind, user, forSelf, time, platform, before, after, h
 }
 
 // The announcement for a save, or null: { kind, item, user, time, proof, rank, passed: [users moved down within the
-// top 3], dropped: user knocked out of it, lowered: by how much, when the record holder beat their own record }
+// top 3], margins: [how far under each passed user's time, in seconds], dropped: user knocked out of it, lowered: by how much, when the record holder beat their own record }
 exports.podium = ({ kind, item, user, time, proof, before, after }) => {
     if (after.length < MIN_RACERS) return null
     const rank = after.findIndex(t => t.user == user) + 1
@@ -86,9 +86,11 @@ exports.podium = ({ kind, item, user, time, proof, before, after }) => {
     const topBefore = before.slice(0, 3).map(t => t.user), topAfter = after.slice(0, 3).map(t => t.user)
     if (was && rank == was) return rank == 1 && before[0].time > time ? { kind, item, user, time, proof, rank, lowered: before[0].time - time, passed: [] } : null
     if (was && rank > was) return null
+    const passed = before.slice(rank - 1, was ? was - 1 : 3).filter(t => t.user != user && topAfter.includes(t.user))
     return {
         kind, item, user, time, proof, rank,
-        passed: before.slice(rank - 1, was ? was - 1 : 3).map(t => t.user).filter(u => u != user && topAfter.includes(u)),
+        passed: passed.map(t => t.user),
+        margins: passed.map(t => t.time - time),
         dropped: topBefore.find(u => !topAfter.includes(u) && u != user) ?? null,
     }
 }
@@ -143,7 +145,7 @@ exports.announce = async (client, p, s) => {
     const text = p.lowered
         ? `${place(1)} ${records.nameFor(p.user)} lowers the ${board} record to ${time}, ${gap(p.lowered, 0)} faster`
         : [`${place(p.rank)} ${records.nameFor(p.user)} takes **#${p.rank}** on ${board} with ${time}`,
-            p.passed.length && `passing ${p.passed.map(u => `${records.nameFor(u)}`).join(' and ')}`,
+            p.passed.length && `passing ${p.passed.map((u, i) => `${records.nameFor(u)} by ${gap(p.margins[i], 0)}`).join(' and ')}`,
             p.dropped && !p.passed.includes(p.dropped) && `bumping ${records.nameFor(p.dropped)} off the podium`].filter(Boolean).join(', ')
     await channel.send({
         content: text + (s ? standingsText(s, false) : ''),
