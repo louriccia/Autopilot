@@ -240,7 +240,7 @@ const BOUNTY_DAYS = 14, BOUNTY_FEE = 0.05, BOUNTY_MIN = 100
 // category id), won by a racer's total across its events
 const setTotal = (set, user) => records.cumulative('arcade', set.items.map(e => e.id)).ranked.find(t => t.user == user)?.time
 exports.boardName = (kind, target) => kind == 'aggregate' ? data.boardSet(target)?.label ?? target
-    : ({ arcade: data.event, scenario: data.scenario, tour: data.tour, fullgame: data.fullGameCategory }[kind]?.(target))?.name ?? target
+    : ({ arcade: data.event, scenario: data.scenario, tour: data.tour, mprace: data.tourRace, fullgame: data.fullGameCategory }[kind]?.(target))?.name ?? target
 // The best time (or total) on a bounty board so far
 exports.bestOn = (kind, target) => kind == 'aggregate'
     ? (set => set && records.cumulative('arcade', set.items.map(e => e.id)).ranked[0]?.time)(data.boardSet(target)) ?? null

@@ -38,7 +38,7 @@ module.exports = {
         }
         // post
         const [kind, target] = interaction.options.getString('board').split(':')
-        const exists = { aggregate: data.boardSet, arcade: data.event, scenario: data.scenario, tour: data.tour, fullgame: data.fullGameCategory }[kind]?.(target)
+        const exists = { aggregate: data.boardSet, arcade: data.event, scenario: data.scenario, tour: data.tour, mprace: data.tourRace, fullgame: data.fullGameCategory }[kind]?.(target)
         if (!target || !exists) return reply(interaction, 'Pick a board from the list.')
         const under = records.parseTime(interaction.options.getString('under'))
         if (under == null) return reply(interaction, "That isn't a time. Use minutes:seconds like 1:08.50, or just the digits like 10850.")

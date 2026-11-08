@@ -37,7 +37,7 @@ exports.weekOf = at => {
 const boardName = (kind, target) => {
     const name = credits.boardName(kind, target)
     const planet = kind == 'arcade' ? data.event(target)?.planet : kind == 'scenario' ? data.scenario(target)?.planet : null
-    const suffix = { scenario: ' (scenario)', tour: ' (final)', fullgame: ' (full game)' }[kind] ?? ''
+    const suffix = { scenario: ' (scenario)', tour: ' (final)', mprace: ' (multiplayer)', fullgame: ' (full game)' }[kind] ?? ''
     return `${planet && emoji.planet[planet] ? `${emoji.planet[planet]} ` : ''}**${name}**${suffix}`
 }
 

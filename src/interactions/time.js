@@ -11,10 +11,14 @@ const { submit } = require('../submit.js')
 //   time_open_<kind>_<target>   the card's Submit time button: opens the form
 //   time_save_<kind>_<target>   the form: saves the time (src/submit.js) and redraws the card with it on the leaderboard
 // People who may submit for others (server managers, /submitter) get a "Racer" picker in the form.
+// A tour's boards (its final, its races) ask who raced (the tour's characters) and the run (podium or underdog, with
+// the layout on a race that has several) in place of notes; submitters get the Racer picker in place of the platform,
+// which is then the racer's usual one.
 const KINDS = {
     arcade: { item: data.event, page: pages.arcadeEvent },
     scenario: { item: data.scenario, page: pages.scenarioInfo },
     tour: { item: data.tour, page: pages.tourInfo },
+    mprace: { item: data.tourRace, page: pages.mpRaceInfo },
     fullgame: { item: data.fullGameCategory, page: pages.fullGameInfo },
 }
 const whisper = (interaction, content) => interaction.reply({ content, flags: MessageFlags.Ephemeral })
@@ -44,12 +48,38 @@ module.exports = {
                 .addOptions(records.PLATFORMS.map(p => ({ label: p, value: p, emoji: emoji.named(`platform_${p}`), default: p == usual })))
             // A full-game run asks for its difficulty where the others have notes (a form holds five fields)
             const fullGame = kind == 'fullgame'
+            const tour = kind == 'tour' ? item : kind == 'mprace' ? data.tour(item.tour) : null
             const difficulty = new StringSelectMenuBuilder().setCustomId('difficulty').setRequired(false).setMinValues(0).setMaxValues(1)
                 .setPlaceholder('Pick the difficulty').addOptions(data.difficulties.map(d => ({ label: d, value: d })))
             const modal = new ModalBuilder()
                 .setCustomId(`time_save_${kind}_${target}`)
                 .setTitle(`Submit a time: ${item.name}`.slice(0, 45))
-                .addLabelComponents(
+            if (tour) {
+                // Who raced: their last character on this tour preselected
+                const last = records.allTimes().find(t => t.user == member_id && t.character && (t.kind == 'tour' ? t.target : data.tourRace(t.target)?.tour) == tour.id)?.character
+                const character = new StringSelectMenuBuilder().setCustomId('character').setRequired(true).setMinValues(1).setMaxValues(1).setPlaceholder('Who you raced as')
+                    .addOptions(data.tourCharacters(tour.id).map(r => ({ label: r.name, value: r.id, emoji: emoji.named(data.characterEmoji(r.name)), default: r.id == last })))
+                // Podium or underdog, times each layout the race has besides the standard one ("Underdog run, with mines")
+                const layouts = kind == 'mprace' && item.layouts.length > 1 ? item.layouts : ['Standard']
+                const run = new StringSelectMenuBuilder().setCustomId('run').setRequired(true).setMinValues(1).setMaxValues(1).setPlaceholder('Podium or underdog run')
+                    .addOptions(records.RUNS.flatMap(r => layouts.map(l => ({
+                        label: `${r == 'podium' ? 'Podium' : 'Underdog'} run${l == 'Standard' ? '' : `, ${l == 'Mines' ? 'with mines' : 'Scorching'}`}`,
+                        value: `${r}:${l.toLowerCase()}`,
+                        description: r == 'podium' ? 'Racing at the front, without the underdog rewards' : 'Labelled Underdog during the tour (a 12th place on your record)',
+                        emoji: emoji.named(r == 'podium' ? 'run_Favourite' : 'run_Underdog'),
+                    }))))
+                modal.addLabelComponents(
+                    new LabelBuilder().setLabel('Time').setTextInputComponent(field('time', TextInputStyle.Short, { required: true, placeholder: '2:09.01 or 20901', max: 12 })),
+                    new LabelBuilder().setLabel('Character').setStringSelectMenuComponent(character),
+                    new LabelBuilder().setLabel('Run').setStringSelectMenuComponent(run),
+                    new LabelBuilder().setLabel('Proof (optional)').setDescription('A link to a video or screenshot')
+                        .setTextInputComponent(field('proof', TextInputStyle.Short, { placeholder: 'https://youtu.be/…', max: 200 })),
+                    forOthers ? new LabelBuilder().setLabel('Racer').setDescription('Leave empty to submit your own time')
+                        .setUserSelectMenuComponent(new UserSelectMenuBuilder().setCustomId('racer').setMinValues(0).setMaxValues(1).setRequired(false))
+                        : new LabelBuilder().setLabel('Platform').setStringSelectMenuComponent(platform))
+                return interaction.showModal(modal)
+            }
+            modal.addLabelComponents(
                     new LabelBuilder().setLabel('Time').setTextInputComponent(field('time', TextInputStyle.Short, { required: true, placeholder: fullGame ? '2:44:44.35 (real time)' : '1:08.92 or 10892', max: 12 })),
                     new LabelBuilder().setLabel('Platform').setStringSelectMenuComponent(platform),
                     new LabelBuilder().setLabel('Proof (optional)').setDescription('A link to a video or screenshot')
@@ -65,10 +95,14 @@ module.exports = {
 
         // step == 'save'
         const f = interaction.fields
-        const racer = (() => { try { return f.getSelectedUsers('racer') } catch { return null } })()?.first()
+        const optional = fn => { try { return fn() } catch { return null } }  // a field the form didn't have
+        const racer = optional(() => f.getSelectedUsers('racer'))?.first()
+        const [run, layout] = optional(() => f.getStringSelectValues('run')[0])?.split(':') ?? []
         const result = await submit({ kind, target, member: interaction.member, memberId: member_id, racer,
-            time: f.getTextInputValue('time'), platform: f.getStringSelectValues('platform')[0], proof: f.getTextInputValue('proof'),
-            ...(kind == 'fullgame' ? { difficulty: f.getStringSelectValues('difficulty')[0] } : { notes: f.getTextInputValue('notes') }) })
+            time: f.getTextInputValue('time'), platform: optional(() => f.getStringSelectValues('platform')[0]), proof: f.getTextInputValue('proof'),
+            ...(kind == 'fullgame' ? { difficulty: f.getStringSelectValues('difficulty')[0] }
+                : run ? { character: f.getStringSelectValues('character')[0], run, layout }
+                : { notes: f.getTextInputValue('notes') }) })
         if (result.error) return whisper(interaction, result.error)
         if (interaction.isFromMessage()) {
             await interaction.update({ ...viewer.run(interaction.user.id, () => KINDS[kind].page(target, pages.cardState(interaction.message))), attachments: [] })

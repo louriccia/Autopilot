@@ -11,11 +11,12 @@ const { racerOf } = require('../commands/timesheet.js')
 //   bounty_open_<kind>_<target>   opens the form: the time to beat and the credits
 //   bounty_save_<kind>_<target>   posts it from the poster's balance, redraws the card with the bounty on it and
 //                                 announces it in the channel
-// kind: arcade | scenario | tour | fullgame (target: its id), or aggregate (a cumulative leaderboard: target 'main' or a category id)
+// kind: arcade | scenario | tour | mprace | fullgame (target: its id), or aggregate (a cumulative leaderboard: target 'main' or a category id)
 const BOARDS = {
     arcade: { exists: data.event, page: (target, interaction) => pages.arcadeEvent(target, pages.cardState(interaction.message)) },
     scenario: { exists: data.scenario, page: (target, interaction) => pages.scenarioInfo(target, pages.cardState(interaction.message)) },
-    tour: { exists: data.tour, page: target => pages.tourInfo(target) },
+    tour: { exists: data.tour, page: (target, interaction) => pages.tourInfo(target, pages.cardState(interaction.message)) },
+    mprace: { exists: data.tourRace, page: (target, interaction) => pages.mpRaceInfo(target, pages.cardState(interaction.message)) },
     fullgame: { exists: data.fullGameCategory, page: target => pages.fullGameInfo(target) },
     aggregate: {
         exists: data.boardSet,

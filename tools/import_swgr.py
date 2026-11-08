@@ -2275,6 +2275,59 @@ def main():
     # is always the same race (The Galactic Gauntlet at night; Mos Espa Speedway), so its time is a fair board. The
     # Podracing Tour's first five stops are racing memories (PLA_Mystery) across several planets.
     planet_by_code = {p["codename"]: p["id"] for p in planets}
+    track_by_name = {t["name"]: t for t in tracks}
+    # Underdog and Favourite: the form labels the tour gives racers after each race (FormLabelScoringConfig: the 3 with
+    # the lowest form score are Underdogs; an Underdog who does well gets a top-rarity vehicle upgrade, which is why
+    # underdog runs end up faster). Their icons mark a time's run on the race boards.
+    for name, icn in [("run_Underdog", "T_UI_Risk_Underdog_Icn"), ("run_Favourite", "T_UI_Risk_Favorite_Icn")]:
+        emojis.add(name, ui_icons / f"{icn}.png")
+
+    def tour_races(tdef, rprops):
+        """Every race a tour's stops can draw, before its final, as boards: one per track, route and lap count. The pool
+        entries that share those (with mines, Scorching, other light or weather) are one race, its layouts listed so a
+        submitted time can say which it was; a different lap count (Fallen Empire's 5 when Scorching) or route (the
+        Scorching "Alt" rallies on Jakku) is another race. Laps: the TrackDef's own DefaultLapCount, else the engine's 3
+        (the tours' TrackDefs leave many unset, unlike the campaign's copies of them: Sentinel Lakes runs 3 laps, checked
+        in game), and a point-to-point route once. stops: the races of the tour it can come up in, with its chance there
+        (the entries' weights)."""
+        planet_files = [pl["ObjectName"].split("'")[1] for pl in load_json(pvp / "Tours" / f"{tdef}.json")[0]["Properties"]["Planets"]][:-1]
+        short = "pod" if "ForceVehicleTypeOnAllPlayers" in rprops else "mp"
+        races = {}
+        for n, pf in enumerate(planet_files, 1):
+            entries = load_json(pvp / "Tours" / "Planets" / f"{pf}.json")[0]["Properties"]["Tracks"]
+            total = sum(x.get("Weight", 1) for x in entries)
+            for x in entries:
+                asset = x["Track"]["ObjectName"].split("'")[1]
+                rt = route_of.get(asset.lower())
+                if not rt or rt["TrackName"] not in track_id:
+                    continue
+                track = track_by_name[rt["TrackName"]]
+                parts = rt["Route"].split(".")
+                reverse = parts[-1] in ("Rev", "Reverse") or rt["Reverse"] == "yes"
+                # A rally is the "Alt" route of a track that's normally run forward; tracks that are only ever a rally
+                # (Star Destroyer Speedway, Overflow Rally, Rhodochrosite Run) need no word for it
+                rally = parts[-1] == "Alt" and "Short" not in parts and any(not v.startswith(("Rally", "Precision", "Podracer")) for v in track["variants"])
+                laps = 1 if rt["Format"] == "Point-to-point" else int(rt["DefaultLaps"]) if rt["DefaultLaps"] else 3
+                conds = [cond(c.removeprefix("TrackCondition.")) for c in x.get("TrackConditionsOverride") or []]
+                layout = "Mines" if rt["Mines"] == "yes" else "Scorching" if "Scorching" in conds else "Standard"
+                key = (track["id"], reverse, rally, laps)
+                r = races.setdefault(key, {"track": track["id"], "planet": track["planet"], "direction": ("Reverse " if reverse and rally else "Reverse" if reverse else "") + ("Rally" if rally else "") or None,
+                                           "laps": laps, "layouts": [], "conditions": [], "stops": {}})
+                if layout not in r["layouts"]:
+                    r["layouts"].append(layout)
+                r["conditions"] += [c for c in conds if c != "Scorching" and c not in r["conditions"]]
+                r["stops"][n] = r["stops"].get(n, 0) + x.get("Weight", 1) / total
+        out_races = []
+        for (tid, reverse, rally, laps), r in races.items():
+            twins = [k for k in races if k[:3] == (tid, reverse, rally)]
+            r["id"] = "-".join(filter(None, [short, tid, "reverse" if reverse else None, "rally" if rally else None, f"{laps}-laps" if len(twins) > 1 else None]))
+            r["layouts"].sort(key=["Standard", "Mines", "Scorching"].index)
+            r["stops"] = [{"race": n, "chance": round(c * 100)} for n, c in sorted(r["stops"].items())]
+            out_races.append(r)
+        # in the tour's order (the stop), then by how often they come up
+        out_races.sort(key=lambda r: (r["stops"][0]["race"], -max(s["chance"] for s in r["stops"]), r["id"]))
+        return out_races
+
     tours_out = []
     for run in ("DA_PvpRunDef", "DA_PvpPlaneRunDef"):
         rprops = load_json(pvp / f"{run}.json")[0]["Properties"]
@@ -2296,6 +2349,7 @@ def main():
             "vehicles": "Podracer" if "ForceVehicleTypeOnAllPlayers" in rprops else "Speeders",
             "stops": stops[:-1],
             "final": {"planet": final["planet"], "track": final["tracks"][0], "conditions": final["conditions"], "laps": final["laps"]},
+            "races": tour_races(tdef, rprops),
         })
 
     for name, data in [("planets", planets), ("tracks", tracks), ("tours", tours_out),

@@ -13,6 +13,7 @@ const { testing } = require('../config.js')
 const { announce_channel, test_channel } = require('./data/discord/channel.js')
 const emoji = require('./data/discord/emoji.js')
 const records = require('./records.js')
+const data = require('./swgr/data.js')
 
 const MIN_RACERS = 5
 const MIN_POINTS_RACERS = 10, POINTS_TOP = 5
@@ -141,7 +142,7 @@ exports.announce = async (client, p, s) => {
     if (!channel) return
     if (!p) return channel.send({ content: standingsText(s, true), allowedMentions: { parse: [] }, components: [viewButton('arcade_category_overview')] })
     const time = p.proof ? `[**\`${fmt(p.time)}\`**](<${p.proof}>)` : `**\`${fmt(p.time)}\`**`
-    const board = `**${p.item.name}**${p.kind == 'scenario' ? ' (scenario)' : p.kind == 'tour' ? ' (final race)' : p.kind == 'fullgame' ? ' (full game)' : ''}`
+    const board = `**${p.item.name}**${p.kind == 'scenario' ? ' (scenario)' : p.kind == 'tour' ? ' (final race)' : p.kind == 'mprace' ? ` (${data.tour(p.item.tour).name})` : p.kind == 'fullgame' ? ' (full game)' : ''}`
     const text = p.lowered
         ? `${place(1)} ${records.nameFor(p.user)} lowers the ${board} record to ${time}, ${gap(p.lowered, 0)} faster`
         : [`${place(p.rank)} ${records.nameFor(p.user)} takes **#${p.rank}** on ${board} with ${time}`,

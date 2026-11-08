@@ -26,7 +26,9 @@ Please cache rather than polling every few seconds: the times change when someon
 
 - People are keyed by **Discord user id** (a string of digits), never by name. `profiles/<id>` has the name to show.
 - **Boards**: `kind` is `arcade` (an arcade event), `scenario`, `tour` (a multiplayer tour's final race:
-  `multiplayer-tour`, `podracing-tour`) or `fullgame` (a speedrun.com full-game category, real time: `any`, `sebulba`,
+  `multiplayer-tour`, `podracing-tour`), `mprace` (one of the races a tour's stops can draw before its final: `mp-<track>`
+  for the Multiplayer Tour, `pod-<track>` for the Podracing Tour, with `-reverse` / `-rally` and a `-<n>-laps` when the
+  same route also runs another lap count, e.g. `mp-the-war-fields-reverse`, `mp-fallen-empire-5-laps`) or `fullgame` (a speedrun.com full-game category, real time: `any`, `sebulba`,
   `ng-any`, `ng-sebulba`, `ng-act-iii`, `ng-champion`, `arcade`); `target` is the event, scenario or tour id, a slug of
   its in-game name (`landspeeder-ace`, `the-giants-graveyard`), or the category's id. A `fullgame` time may have
   `difficulty` (`Cadet`, `Pilot`, `Ace`, `Champion` or `Mixed`). Event names, medal times, tracks and so on are game data
@@ -50,6 +52,9 @@ Please cache rather than polling every few seconds: the times change when someon
 | `proof` | a link: YouTube, a Discord post, or a Discord file (screenshot or video). Discord signs file links for about a day; the bot renews them every 6 hours, so read the current value rather than caching it for long. Blank if none |
 | `notes` | free text, often blank |
 | `youtube` | the proof video's YouTube channel id, when it has one |
+| `character` | `tour` and `mprace` times: who raced, a character id (`shade`, `sebulba`), when given |
+| `run` | `tour` and `mprace` times: `podium` or `underdog` (an underdog run, faster with the tour's underdog rewards), when given |
+| `layout` | `mprace` times on a race with more than one layout: `mines` or `scorching` (absent for the standard one) |
 | `src`, `srcUser`, `srcName` | the speedrun.com run id, runner id and runner name, for a run verified there (`https://www.speedrun.com/Star_Wars_Galactic_Racer/runs/<src>`); absent otherwise |
 
 ### `staff/<event id>/<key>`: the developer's and publisher's own times

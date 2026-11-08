@@ -34,6 +34,17 @@ const trackById = byId(tracks)
 const eventById = byId(events)
 const categoryById = byId(categories)
 const tourById = byId(tours)
+// Every race a tour's stops can draw before its final (tours.json races), each a board (kind 'mprace'): one per track,
+// direction and lap count, so "The War Fields Reverse Rally" or "Fallen Empire (5 laps)" when its other version runs
+// more. The Podracing Tour's say "(podracer)": they're the same tracks as the Multiplayer Tour's, raced in pods.
+const tourRaces = tours.flatMap(t => t.races.map(r => ({
+    ...r, tour: t.id,
+    name: [trackName(r.track), r.direction, /-laps$/.test(r.id) && `(${r.laps} laps)`, t.vehicles == 'Podracer' && '(podracer)'].filter(Boolean).join(' '),
+})))
+function trackName(id) { return tracks.find(t => t.id == id)?.name ?? id }
+const tourRaceById = byId(tourRaces)
+// The characters who can race a tour: those with a racer style for it (character cards' modes)
+const tourCharacters = id => racers.filter(r => r.styles.some(s => s.modes?.includes(tourById[id]?.name)))
 const fullGameById = byId(fullGame)
 const scenarioById = byId(scenarios)
 const abilityById = byId(abilities)
@@ -90,6 +101,7 @@ module.exports = {
     categories,
     scenarios,
     tours,
+    tourRaces,
     fullGame,
     difficulties,
     boardSets,
@@ -118,6 +130,8 @@ module.exports = {
     event: id => eventById[id],
     category: id => categoryById[id],
     tour: id => tourById[id],
+    tourRace: id => tourRaceById[id],
+    tourCharacters,
     fullGameCategory: id => fullGameById[id],
     boardSet: id => boardSetById[id],
     // The cumulative boards an arcade event counts toward

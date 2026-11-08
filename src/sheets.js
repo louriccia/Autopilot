@@ -10,7 +10,7 @@ const { submit, formatTime, clean } = require('./submit.js')
 exports.HEADERS = ['entry_id', 'kind', 'board', 'board_name', 'discord_id', 'username', 'time', 'seconds', 'platform', 'proof', 'notes', 'date', 'submitted_by']
 const MAX_ROWS = 5000
 
-const BOARDS = { arcade: data.events, scenario: data.scenarios, tour: data.tours, fullgame: data.fullGame }
+const BOARDS = { arcade: data.events, scenario: data.scenarios, tour: data.tours, mprace: data.tourRaces, fullgame: data.fullGame }
 const boardOf = (kind, id) => BOARDS[kind]?.find(x => x.id == id) ?? null
 const boardByName = name => {
     const n = String(name ?? '').trim().toLowerCase()

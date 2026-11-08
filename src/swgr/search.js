@@ -178,6 +178,14 @@ const KINDS = [
         page: pages.tourInfo,
     },
     {
+        // A tour's races (data.tourRaces): their boards
+        kind: 'mprace',
+        items: () => data.tourRaces,
+        label: r => `${r.name} — ${data.tour(r.tour).name} · ${data.planet(r.planet).name}`,
+        keywords: r => ['multiplayer', 'tour', 'race', data.track(r.track).name, data.planet(r.planet).name, data.tour(r.tour).name],
+        page: pages.mpRaceInfo,
+    },
+    {
         kind: 'fullgame',
         items: () => data.fullGame,
         label: c => `${c.name} — Full-game speedrun · real time`,

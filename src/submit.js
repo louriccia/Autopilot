@@ -11,9 +11,23 @@ const BOARDS = {
     arcade: { item: data.event },
     scenario: { item: data.scenario },
     tour: { item: data.tour },  // its final race
+    mprace: { item: data.tourRace },  // one of the races before it
     fullgame: { item: data.fullGameCategory },  // a speedrun.com full-game category, real time
 }
 exports.board = (kind, target) => BOARDS[kind]?.item(target) ?? null
+
+// A tour time's details, checked: a character who races that tour, podium or underdog, and a layout the race has
+// besides its standard one (mines | scorching); anything else is dropped (null). Other boards have none.
+exports.tourDetails = (kind, target, { character, run, layout } = {}) => {
+    const tour = kind == 'tour' ? data.tour(target) : kind == 'mprace' ? data.tour(data.tourRace(target)?.tour) : null
+    if (!tour) return { character: null, run: null, layout: null }
+    const layouts = kind == 'mprace' ? data.tourRace(target).layouts.map(l => l.toLowerCase()) : []
+    return {
+        character: data.tourCharacters(tour.id).some(r => r.id == character) ? character : null,
+        run: records.RUNS.includes(run) ? run : null,
+        layout: layouts.length > 1 && layout != 'standard' && layouts.includes(layout) ? layout : null,  // a race with one layout needs no word for it
+    }
+}
 
 // Free text that ends up on a leaderboard line: no markdown, mentions or line breaks
 exports.clean = s => String(s ?? '').replace(/[`*_~|<>\\]/g, '').replace(/@(everyone|here)/gi, '$1').replace(/\s+/g, ' ').trim()
@@ -29,14 +43,16 @@ exports.formatTime = records.formatTime
 // proofType: 'video' | 'screenshot' | 'claim' when the caller knows better than the proof link (a typed claim's proof is
 // its message link; a screenshot post's too). pay: false skips credits (backfills that pay separately).
 // src: { run, user, name }, the speedrun.com run and account the time comes from (src/speedrun.js). difficulty: a
-// full-game run's campaign difficulty (data.difficulties).
-exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, platform, proof, notes, trusted, date, youtube, keepPlatform, announce = true, proofType, pay = true, src, difficulty }) => {
+// full-game run's campaign difficulty (data.difficulties). character, run, layout: a tour time's racer id, podium |
+// underdog, and mines | scorching on a race that has those (exports.tourDetails).
+exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, platform, proof, notes, trusted, date, youtube, keepPlatform, announce = true, proofType, pay = true, src, difficulty, character, run, layout }) => {
     if (!database) return { error: "Times can't be saved right now (no database)." }
     const item = exports.board(kind, target)
     if (!item) return { error: "That isn't an arcade event, scenario, tour or speedrun category." }
     const time = records.parseTime(rawTime, { hours: kind == 'fullgame' })
     if (time == null) return { error: kind == 'fullgame' ? `"${exports.clean(rawTime)}" isn't a time. Use hours:minutes:seconds like 2:44:44.35.` : `"${exports.clean(rawTime)}" isn't a time. Use minutes:seconds like 1:08.92, or just the digits like 10892.` }
     if (!data.difficulties.includes(difficulty)) difficulty = null
+    ;({ character, run, layout } = exports.tourDetails(kind, target, { character, run, layout }))
     proof = String(proof ?? '').trim()
     if (proof && !/^https?:\/\/\S+$/i.test(proof)) return { error: 'The proof needs to be a link (starting with https://).' }
     let user = memberId
@@ -70,7 +86,7 @@ exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, 
     // The points standings over the main 50, around the save, for its announcement
     const main = kind == 'arcade' && data.boardSetsWith(target).some(s => s.id == 'main') && data.boardSet('main').items.map(e => e.id)
     const pointsBefore = main && records.points('arcade', main)
-    const { id: timeId, duplicate, updated } = await records.addTime({ kind, target, user, submittedBy: memberId, time, platform, proof, notes: exports.clean(notes).slice(0, 120), date, youtube, src: src?.run, srcUser: src?.user, srcName: src?.name, difficulty: kind == 'fullgame' ? difficulty : null })
+    const { id: timeId, duplicate, updated } = await records.addTime({ kind, target, user, submittedBy: memberId, time, platform, proof, notes: exports.clean(notes).slice(0, 120), date, youtube, src: src?.run, srcUser: src?.user, srcName: src?.name, difficulty: kind == 'fullgame' ? difficulty : null, character, run, layout })
     const board = records.leaderboard(kind, target)
     const rank = board.findIndex(t => t.user == user) + 1
     const best = board[rank - 1]
@@ -108,13 +124,13 @@ exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, 
     if (creditLine.length) receipt += `\n${creditLine.join('\n')}`
     const creditNote = [earned && `${emoji.named('credits')} +${earned.total.toLocaleString('en-US')}`, ...won.map(b => `${emoji.named('credits')} +${b.paid.toLocaleString('en-US')} bounty`)].filter(Boolean).join(', ')
 
-    // run: this very time and where it places among everyone else's bests (as in the recent-runs menu), for the
+    // placed: this very time and where it places among everyone else's bests (as in the recent-runs menu), for the
     // reaction on a replay post (src/replays.js)
-    const run = { kind, target, seconds: time, place: board.filter(t => t.user != user && t.time < time).length + 1 }
-    if (duplicate && updated.length) return { message: `${whose} ${exports.formatTime(time)} on ${item.name} was already saved (#${rank}); updated its ${updated.length > 1 ? `${updated.slice(0, -1).join(', ')} and ${updated.at(-1)}` : updated[0]}.${creditNote ? ` ${creditNote}.` : ''}`, receipt, duplicate, updated, ...run }
-    if (duplicate) return { message: `${whose} ${exports.formatTime(time)} on ${item.name} is already saved (#${rank}), with the same details.`, receipt, duplicate, updated, ...run }
+    const placed = { kind, target, seconds: time, place: board.filter(t => t.user != user && t.time < time).length + 1 }
+    if (duplicate && updated.length) return { message: `${whose} ${exports.formatTime(time)} on ${item.name} was already saved (#${rank}); updated its ${updated.length > 1 ? `${updated.slice(0, -1).join(', ')} and ${updated.at(-1)}` : updated[0]}.${creditNote ? ` ${creditNote}.` : ''}`, receipt, duplicate, updated, ...placed }
+    if (duplicate) return { message: `${whose} ${exports.formatTime(time)} on ${item.name} is already saved (#${rank}), with the same details.`, receipt, duplicate, updated, ...placed }
     return {
-        receipt, earned, ...run,
+        receipt, earned, ...placed,
         message: (best.time < time
             ? `Saved ${exports.formatTime(time)} on ${item.name}. ${whose} best is still ${exports.formatTime(best.time)} (#${rank}).`
             : `Saved! ${whose} ${exports.formatTime(time)} is #${rank} on ${item.name}.`) + (creditNote ? ` ${creditNote}.` : ''),
