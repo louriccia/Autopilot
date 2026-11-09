@@ -60,13 +60,12 @@ exports.balances = () =>Object.entries(balances).map(([user, amount]) => ({ user
 async function post(user, amount, entry, { mustCover = false } = {}) {
     if (!records.isDiscord(user)) return false  // unlinked speedrun.com runners (src/speedrun.js) have no balance
     amount = Math.round(amount)
-    let ok = true
+    // The update can run more than once (first against the local cache), so only `committed` counts
     const res = await database.ref(`balances/${user}`).transaction(v => {
         const next = (v ?? 0) + amount
-        if (mustCover && next < 0) { ok = false; return undefined }
-        return next
+        return mustCover && next < 0 ? undefined : next
     })
-    if (!ok || !res.committed) return false
+    if (!res.committed) return false
     const value = { amount, date: Date.now(), ...entry }
     const ref = await database.ref(`credits/${user}`).push(value)
     ;(ledger[user] ??= {})[ref.key] = value
@@ -297,13 +296,11 @@ exports.claimBounties = async ({ kind, target, user, time, proof, proofHint, mem
     for (const { b, score } of candidates) {
         if (score == null || score >= b.under || b.funders?.[user] || b.excluded?.[user.replace(/[.#$\[\]/]/g, '_')]) continue
         // Claim it atomically, so two saves can't both win it
-        let claimed = false
-        await database.ref(`bounties/${b.id}`).transaction(v => {
-            if (!v || v.status != 'open') return v
-            claimed = true
+        const { committed } = await database.ref(`bounties/${b.id}`).transaction(v => {
+            if (!v || v.status != 'open') return  // abort: only `committed` says this save won it
             return { ...v, status: 'won', winner: user, time: score, wonAt: Date.now(), timeId: timeId ?? null }
         })
-        if (!claimed) continue
+        if (!committed) continue
         const backer = exports.backerOf(user, member)
         const paid = Math.round(b.pot * (backer == 'pirate' ? 1.25 : 1))
         await post(user, paid, { reason: 'bounty won', ref: b.id, board: `${b.kind}:${b.target}`, backer })
@@ -316,9 +313,8 @@ exports.claimBounties = async ({ kind, target, user, time, proof, proofHint, mem
 exports.expireBounties = async guild => {
     const out = []
     for (const b of exports.openBounties().filter(b => b.expires <= Date.now())) {
-        let expired = false
-        await database.ref(`bounties/${b.id}`).transaction(v => { if (!v || v.status != 'open') return v; expired = true; return { ...v, status: 'expired' } })
-        if (!expired) continue
+        const { committed } = await database.ref(`bounties/${b.id}`).transaction(v => !v || v.status != 'open' ? undefined : { ...v, status: 'expired' })
+        if (!committed) continue
         for (const [user, amount] of Object.entries(b.funders ?? {})) {
             const member = await guild?.members.fetch(user).catch(() => null)
             const fee = exports.backerOf(user, member) == 'broker' ? 0 : Math.round(amount * BOUNTY_FEE)

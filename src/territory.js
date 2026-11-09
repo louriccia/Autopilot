@@ -138,9 +138,9 @@ exports.reward = async client => {
     const lastWeek = weekOf(Date.now()) - WEEK
     const started = (await database.ref(`${PATH}/started`).get()).val()
     if (!started || lastWeek < weekOf(started)) return  // the war wasn't on that week
-    let claimed = false
-    await database.ref(`${PATH}/rewards/${lastWeek}`).transaction(v => { if (v) return; claimed = true; return { at: Date.now() } })
-    if (!claimed) return
+    // Only `committed` says who won: the update runs first against the local cache (null), so a flag set inside it lies
+    const { committed } = await database.ref(`${PATH}/rewards/${lastWeek}`).transaction(v => v ? undefined : { at: Date.now() })
+    if (!committed) return
     const control = exports.control(lastWeek + WEEK), winners = exports.rewardees(lastWeek, control)
     const factions = Object.keys(winners), perFaction = factions.length ? Math.floor(REWARD / factions.length) : 0
     const lines = []

@@ -133,9 +133,8 @@ exports.check = async client => {
 
     const last = recent.find(([k]) => Number(k) == lastWeek)?.[1]
     if (last && !last.settled) {
-        let claimed = false
-        await database.ref(`${PATH}/${lastWeek}/settled`).transaction(v => { if (v) return; claimed = true; return true })
-        if (claimed) {
+        const { committed } = await database.ref(`${PATH}/${lastWeek}/settled`).transaction(v => v ? undefined : true)
+        if (committed) {
             const paid = exports.prizes(lastWeek, last.event)
             for (const [user, amount] of Object.entries(paid)) await credits.post(user, amount, { reason: 'board of the week', ref: String(lastWeek), board: `arcade:${last.event}` })
             await database.ref(`${PATH}/${lastWeek}/paid`).set(paid)
@@ -145,9 +144,8 @@ exports.check = async client => {
 
     if (recent.some(([k]) => Number(k) == thisWeek)) return
     const featured = exports.pick(thisWeek, recent.map(([, w]) => w.event))
-    let claimed = false
-    await database.ref(`${PATH}/${thisWeek}`).transaction(v => { if (v) return; claimed = true; return { event: featured.event.id, at: Date.now() } })
-    if (!claimed) return
+    const { committed } = await database.ref(`${PATH}/${thisWeek}`).transaction(v => v ? undefined : { event: featured.event.id, at: Date.now() })
+    if (!committed) return
     const posted = []
     for (const b of exports.houseBounties(thisWeek, featured)) posted.push(await credits.postHouseBounty(b))
     await database.ref(`${PATH}/${thisWeek}/bounties`).set(Object.fromEntries(posted.map(b => [b.id, true])))
