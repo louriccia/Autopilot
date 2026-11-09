@@ -29,6 +29,7 @@ const place = rank => rank <= 10 ? emoji.named(`place_${rank}`) : `**#${rank}**`
 const day = ms => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const MAIN = () => data.boardSet('main').items
 const PATH = testing ? 'weekly-testing' : 'weekly'
+exports.PATH = PATH
 exports.CHECK_EVERY = 15 * 60 * 1000
 // The Monday 00:00 UTC that starts the week holding `at`
 const weekOf = at => { const d = new Date(at); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - ((d.getUTCDay() + 6) % 7) * DAY }

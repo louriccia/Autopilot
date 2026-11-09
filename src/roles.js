@@ -31,8 +31,8 @@ const CLASSES = ['Landspeeder', 'Speeder Bike', 'Skim Speeder']
 const SWEEP_RACERS = 5
 const SWEEP_SETS = [...data.boardSets, ...CLASSES.map(c => ({ id: c, name: c, items: MAIN.filter(e => e.vehicleClass == c), vehicleClass: true }))]
 let sweeps = {}
-const sweepingNow = () => SWEEP_SETS.flatMap(set => {
-    const firsts = set.items.map(e => records.leaderboard('arcade', e.id)).map(b => b.length >= SWEEP_RACERS ? b[0].user : null)
+const sweepingNow = before => SWEEP_SETS.flatMap(set => {
+    const firsts = set.items.map(e => records.leaderboard('arcade', e.id, { before })).map(b => b.length >= SWEEP_RACERS ? b[0].user : null)
     return firsts[0] && firsts.every(u => u == firsts[0]) ? [{ user: firsts[0], set: set.id }] : []
 })
 // Saves sweeps not kept yet (a testing copy only remembers them: it shares the database); returns the new ones
@@ -49,30 +49,31 @@ async function keepSweeps() {
 // Standard medal gold, World Record Holder bronze. Set when a role is created and put back on each sync if changed.
 const COLORS = { sweep: 0xB18CFF, arcade: 0xFFD700, champion: 0xF08A24, gold: 0xD4AF37, record: 0xCD7F32 }
 
-// { key, name, description, color, holders(): [user ids], board?: a View board custom id, single?: one holder at a time }
-const leaders = events => {
-    const ranked = records.points('arcade', events.map(e => e.id))
+// { key, name, description, color, holders(before?): [user ids] (before: as the times stood then), board?: a View board
+// custom id, single?: one holder at a time }
+const leaders = (events, before) => {
+    const ranked = records.points('arcade', events.map(e => e.id), { before })
     return ranked.filter(s => s.rank == 1).map(s => s.user)
 }
 const ROLES = [
-    { key: 'main', name: 'Arcade Champion', color: COLORS.arcade, description: `Leads the points standings over all ${MAIN.length} events`, holders: () => leaders(MAIN), board: records.boardView('aggregate', 'main'), single: true },
+    { key: 'main', name: 'Arcade Champion', color: COLORS.arcade, description: `Leads the points standings over all ${MAIN.length} events`, holders: before => leaders(MAIN, before), board: records.boardView('aggregate', 'main'), single: true },
     ...data.boardSets.filter(s => s.category && s.id != 'Deluxe').map(s => ({
-        key: s.id, name: `${s.name} Champion`, color: COLORS.champion, description: `Leads the ${s.name} points standings`, holders: () => leaders(s.items), board: records.boardView('aggregate', s.id), single: true,
+        key: s.id, name: `${s.name} Champion`, color: COLORS.champion, description: `Leads the ${s.name} points standings`, holders: before => leaders(s.items, before), board: records.boardView('aggregate', s.id), single: true,
     })),
     ...CLASSES.map(c => ({
-        key: c, name: `${c} Champion`, color: COLORS.champion, description: `Leads the points standings over the ${c} events`, holders: () => leaders(MAIN.filter(e => e.vehicleClass == c)), single: true,
+        key: c, name: `${c} Champion`, color: COLORS.champion, description: `Leads the points standings over the ${c} events`, holders: before => leaders(MAIN.filter(e => e.vehicleClass == c), before), single: true,
     })),
     {
         key: 'gold', name: 'Gold Standard', color: COLORS.gold, description: `Gold on all ${MAIN.length} events`,
-        holders: () => {
-            const golds = MAIN.map(e => new Set(records.leaderboard('arcade', e.id).filter(t => t.time <= e.medals.gold.seconds).map(t => t.user)))
+        holders: before => {
+            const golds = MAIN.map(e => new Set(records.leaderboard('arcade', e.id, { before }).filter(t => t.time <= e.medals.gold.seconds).map(t => t.user)))
             return [...golds[0]].filter(u => golds.every(g => g.has(u)))
         },
     },
     {
         key: 'record', name: 'World Record Holder', color: COLORS.record, description: 'Holds an arcade, scenario or full-game world record',
-        holders: () => [...new Set([...data.events.map(e => ['arcade', e.id]), ...data.fullGame.map(c => ['fullgame', c.id]), ...data.scenarios.map(s => ['scenario', s.id, 5])]
-            .map(([kind, target, racers = 1]) => (board => board.length >= racers ? board[0].user : null)(records.leaderboard(kind, target))).filter(Boolean))],
+        holders: before => [...new Set([...data.events.map(e => ['arcade', e.id]), ...data.fullGame.map(c => ['fullgame', c.id]), ...data.scenarios.map(s => ['scenario', s.id, 5])]
+            .map(([kind, target, racers = 1]) => (board => board.length >= racers ? board[0].user : null)(records.leaderboard(kind, target, { before }))).filter(Boolean))],
     },
     ...SWEEP_SETS.map(s => ({
         key: `sweep:${s.id}`, name: `${s.id == 'main' ? 'Arcade' : s.name} Sweep`, color: COLORS.sweep, board: s.vehicleClass ? undefined : records.boardView('aggregate', s.id),
@@ -84,6 +85,10 @@ exports.ROLES = ROLES
 
 // Who should hold each role: { key: Set of Discord ids }
 exports.holders = () => Object.fromEntries(ROLES.map(r => [r.key, new Set(r.holders().filter(records.isDiscord))]))
+// Who would have held the champion, Gold Standard and World Record Holder roles as the times stood at `before` (run
+// dates), anyone with a time, and who was sweeping which set then ([{ user, set }]): the weekly digest's changes
+exports.holdersAt = before => Object.fromEntries(ROLES.filter(r => !r.key.startsWith('sweep:')).map(r => [r.key, new Set(r.holders(before))]))
+exports.sweepingAt = before => sweepingNow(before).map(s => ({ ...s, role: ROLES.find(r => r.key == `sweep:${s.set}`) }))
 
 let synced = false, queue = Promise.resolve()
 // One sync at a time; returns once this one has run
