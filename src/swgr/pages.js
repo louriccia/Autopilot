@@ -841,7 +841,8 @@ const tourStops = tour => {
     const planets = tour.vehicles == 'Podracer'
         ? data.planets.map(p => p.id).filter(id => races.some(r => r.planet == id))
         : [...new Set(races.map(r => r.planet))]
-    return planets.map(planet => ({ planet, races: races.filter(r => r.planet == planet) }))
+    // A-Z by name (the community asked for it over most-drawn first), so a track's Reverse / Rally follow it
+    return planets.map(planet => ({ planet, races: races.filter(r => r.planet == planet).sort((a, b) => a.name.localeCompare(b.name)) }))
 }
 // "Race 2", or "Races 1–3" for a race several stops draw
 const raceNumbers = r => (n => n.length > 1 ? `Races ${n[0]}–${n.at(-1)}` : `Race ${n[0]}`)(r.stops.map(s => s.race))
@@ -930,7 +931,7 @@ function tourInfo(tourId, { runs } = {}) {
     return page(container, files, [boardsSelect('tour'), stopSelect(`${t.id}:final`), recordButtons('tour', t.id), runsRow('tour', t.id, runs)])
 }
 
-// A tour's stop: every race it can draw there, like the community's tracker sheet: each with its facts, its podium and
+// A tour's stop: every race it can draw there (A-Z), like the community's tracker sheet: each with its facts, its podium and
 // underdog records and the viewer's best, then a menu to the races' boards
 function mpStopInfo(tourId, planetId) {
     const t = data.tour(tourId)
