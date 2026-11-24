@@ -106,7 +106,14 @@ exports.matchTourTitle = title => {
     const tour = id && data.tour(id)
     if (!tour || earlierTrack(tour, title)) return null
     const seconds = [...title.matchAll(/(?<![\d:.])(?:\d{1,2}:)?\d{1,2}[.:]\d{2}(?![\d:.])/g)].map(m => readTime(m[0])).find(s => isFinal(tour, s))
-    return seconds ? { tour, seconds } : null
+    return seconds ? { tour, seconds, ...exports.tourRunOf(tour, title) } : null
+}
+// What a tour run's title or post says about it: podium or underdog when it says exactly one of them ("Former Underdog
+// WR 3:16.55", "Podium Run MP Tour"), and the character when it names exactly one of the tour's
+exports.tourRunOf = (tour, text) => {
+    const runs = records.RUNS.filter(r => new RegExp(`\\b${r}`, 'i').test(text))
+    const characters = data.tourCharacters(tour.id).filter(r => words(text).includes(words(r.name)))
+    return { run: runs.length == 1 ? runs[0] : null, character: characters.length == 1 ? characters[0].id : null }
 }
 // A posted or uploaded video's run: an arcade event's (matchTitle), else a tour final's (matchTourTitle)
 exports.matchVideoTitle = title => exports.matchTitle(title) ?? exports.matchTourTitle(title)
@@ -352,7 +359,7 @@ exports.handle = async (message, { announce = true, anywhere = false, racer: cho
         const [kind, item] = match.tour ? ['tour', match.tour] : ['arcade', match.event]
         const result = await submit({
             kind, target: item.id, member: message.member, memberId: message.author.id, racer, trusted: true,
-            time: formatTime(match.seconds), proof, date, youtube, announce, proofType,
+            time: formatTime(match.seconds), proof, date, youtube, announce, proofType, run: match.run, character: match.character,
         })
         results.push({ label, event: item.name, time: formatTime(match.seconds), racer: racer.id, ...result })
     }
@@ -457,7 +464,7 @@ exports.matchTour = text => {
     if (found.length != 1) return null
     for (const token of text.match(/\d[\d:.]*\d|\d/g) ?? []) {
         const seconds = readTime(token)
-        if (isFinal(found[0], seconds)) return { tour: found[0], seconds }
+        if (isFinal(found[0], seconds)) return { tour: found[0], seconds, ...exports.tourRunOf(found[0], text) }
     }
     return null
 }
@@ -508,7 +515,7 @@ exports.handleMention = async message => {
         const result = await submit({
             kind, target: item.id, member: message.member, memberId: message.author.id, racer, trusted: true,
             time: formatTime(given.seconds), proof: video ? `https://youtu.be/${video}` : (clip ?? image)?.url ?? (shot ?? message).url, date: tsrc.posted,
-            proofType: video || clip ? 'video' : shot ? 'screenshot' : 'claim',
+            proofType: video || clip ? 'video' : shot ? 'screenshot' : 'claim', run: tour?.run, character: tour?.character,
         })
         console.log(`[mention] ${message.author.username} for ${racer.username}: "${item.name} ${formatTime(given.seconds)}" -> ${result.error ?? result.message}`)
         if (!result.error) await confirm(message, [result])

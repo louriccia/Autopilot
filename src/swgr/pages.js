@@ -885,7 +885,7 @@ const layoutLine = r => r.layouts.length > 1 || r.layouts[0] != 'Standard'
 // faster: "[favourite] Podium 2:09.01 Name / [underdog] Underdog 2:01.00 Name"
 const runRecords = (kind, target) => records.RUNS.map(run => {
     const best = records.leaderboard(kind, target, { run })[0]
-    return best && `${emoji.named(run == 'podium' ? 'run_Favourite' : 'run_Underdog')} ${run == 'podium' ? 'Podium' : 'Underdog'} ${boardTime(best.time)} ${characterMark(best)}${racerName(best.user)}`
+    return best && `${emoji.named(run == 'podium' ? 'run_Favourite' : 'run_Underdog')} ${run == 'podium' ? 'Podium' : 'Underdog'} ${best.proof ? `[${boardTime(best.time)}](<${best.proof}>)` : boardTime(best.time)} ${characterMark(best)}${racerName(best.user)}`
 }).filter(Boolean).join(' / ')
 // Which runs the board shows (cardState runs): all, podium or underdog, as three buttons, the shown one disabled
 function runsRow(kind, target, view) {

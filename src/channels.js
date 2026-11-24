@@ -51,7 +51,7 @@ async function scan(channelId, link, guild) {
             const r = await submit({
                 kind, target: item.id, member: member ?? { id: link.user, client: guild?.client, guild }, memberId: link.user,
                 racer: { id: link.user, bot: false }, trusted: true, time: formatTime(match.seconds), proof: `https://youtu.be/${v.id}`,
-                proofType: 'video', date: v.uploaded, youtube: channelId, announce: !!state?.backfilled,
+                proofType: 'video', date: v.uploaded, youtube: channelId, announce: !!state?.backfilled, run: match.run, character: match.character,
             })
             if (r.error) throw new Error(r.error)
             const proof = `https://youtu.be/${v.id}`
