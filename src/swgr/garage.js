@@ -248,7 +248,7 @@ function racedBy(v) {
 // turning into the garage, like any card's buttons), anything else gets it as a reply. Composing the image takes a
 // moment, so it's acknowledged first.
 async function respond(interaction, state) {
-    const inPlace = interaction.message?.flags.has(MessageFlags.IsComponentsV2)
+    const inPlace = require('../respond').inPlace(interaction.message)
     if (inPlace) await interaction.deferUpdate()
     else await interaction.deferReply()
     try {
