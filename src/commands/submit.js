@@ -12,9 +12,18 @@ const boards = () => [
     ...data.tourRaces.map(r => ({ value: `mprace:${r.id}`, name: `${r.name} (${data.tour(r.tour).name}, ${data.planet(r.planet).name})` })),
     ...data.fullGame.map(c => ({ value: `fullgame:${c.id}`, name: `${c.name} (full game, real time)` })),
 ]
+// Boards whose name has every word typed ("mp" for multiplayer, "pod" for podracing), names starting with it first
+const ALIASES = { mp: 'multiplayer', pod: 'podracing' }
+const search = (list, q) => {
+    q = q.toLowerCase().trim()
+    const terms = q.split(/\s+/).filter(Boolean).map(w => ALIASES[w] ?? w)
+    return list.filter(b => terms.every(w => b.name.toLowerCase().includes(w)))
+        .sort((a, b) => !q ? 0 : b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q))
+}
 
 module.exports = {
     boards,
+    search,
     data: new SlashCommandBuilder()
         .setName('submit')
         .setDescription('submit a time for an arcade event, scenario, multiplayer tour or full-game run')
@@ -33,7 +42,9 @@ module.exports = {
         .addStringOption(o => o.setName('run').setDescription('a multiplayer time: a podium or an underdog run')
             .addChoices({ name: 'Podium run', value: 'podium' }, { name: 'Underdog run', value: 'underdog' }))
         .addStringOption(o => o.setName('layout').setDescription('a multiplayer race with more than one layout: which')
-            .addChoices({ name: 'Standard', value: 'standard' }, { name: 'With mines', value: 'mines' }, { name: 'Scorching', value: 'scorching' })),
+            .addChoices({ name: 'Standard', value: 'standard' }, { name: 'With mines', value: 'mines' }, { name: 'Scorching', value: 'scorching' }))
+        .addStringOption(o => o.setName('vehicle').setDescription('a Multiplayer Tour time: the vehicle class you raced')
+            .addChoices(...records.VEHICLES.map(v => ({ name: data.vehicleClassById(v).name, value: v })))),
     async execute({ interaction, member_id } = {}) {
         const o = interaction.options
         let [kind, target] = o.getString('board').split(':')
@@ -43,11 +54,11 @@ module.exports = {
         }
         const result = await submit({ kind, target, member: interaction.member, memberId: member_id, racer: o.getUser('racer'),
             time: o.getString('time'), platform: o.getString('platform'), proof: o.getString('proof'), notes: o.getString('notes'), difficulty: o.getString('difficulty'),
-            character: o.getString('character'), run: o.getString('run'), layout: o.getString('layout') })
+            character: o.getString('character'), run: o.getString('run'), layout: o.getString('layout'), vehicle: o.getString('vehicle') })
         await interaction.reply({ content: result.error ?? result.receipt ?? result.message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } })
     },
     async autocomplete(interaction) {
         const q = interaction.options.getFocused().toLowerCase()
-        await interaction.respond(boards().filter(b => b.name.toLowerCase().includes(q)).slice(0, 25))
+        await interaction.respond(search(boards(), q).slice(0, 25))
     },
 }

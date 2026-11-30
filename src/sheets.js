@@ -5,9 +5,13 @@
 // back to the seconds column for a time it can't read and to the username for an id that got mangled.
 const data = require('./swgr/data.js')
 const records = require('./records.js')
-const { submit, formatTime, clean } = require('./submit.js')
+const { submit, formatTime, clean, tourDetails } = require('./submit.js')
 
-exports.HEADERS = ['entry_id', 'kind', 'board', 'board_name', 'discord_id', 'username', 'time', 'seconds', 'platform', 'proof', 'notes', 'date', 'submitted_by']
+// The last five are a time's details (records.js): a tour time's character, run, layout and vehicle (ids, as saved),
+// a full-game run's difficulty. Files exported before they were added (the first 13 headers) still import.
+exports.HEADERS = ['entry_id', 'kind', 'board', 'board_name', 'discord_id', 'username', 'time', 'seconds', 'platform', 'proof', 'notes', 'date', 'submitted_by', 'character', 'run', 'layout', 'vehicle', 'difficulty']
+const DETAILS = ['character', 'run', 'layout', 'vehicle', 'difficulty']
+const OLD_HEADERS = exports.HEADERS.slice(0, -DETAILS.length)
 const MAX_ROWS = 5000
 
 const BOARDS = { arcade: data.events, scenario: data.scenarios, tour: data.tours, mprace: data.tourRaces, fullgame: data.fullGame }
@@ -58,6 +62,7 @@ exports.toCsv = (times, names) => {
             t.id, t.kind, t.target, boardOf(t.kind, t.target)?.name ?? '', text(t.user), names[t.user] ?? '',
             text(formatTime(t.time)), t.time, t.platform ?? '', t.proof ?? '', t.notes ?? '',
             t.date ? new Date(t.date).toISOString() : '', t.submittedBy ? (/^\d+$/.test(t.submittedBy) ? text(t.submittedBy) : t.submittedBy) : '',
+            ...DETAILS.map(f => t[f] ?? ''),
         ].map((v, i) => typeof v == 'string' && v.startsWith('="') ? v : cell(v)).join(','))
     }
     return '﻿' + lines.join('\r\n') + '\r\n'  // BOM + CRLF: what Excel expects
@@ -74,7 +79,8 @@ exports.importCsv = async (csv, { importer, members }) => {
     const rows = exports.parse(csv).filter(r => r.some(c => c.trim()))
     if (!rows.length) return { error: 'The file is empty.' }
     const headers = rows[0].map(h => h.trim())
-    if (headers.join(',') != exports.HEADERS.join(',')) {
+    const details = headers.join(',') == exports.HEADERS.join(',')  // an older export has no detail columns: details are left as they are
+    if (!details && headers.join(',') != OLD_HEADERS.join(',')) {
         return { error: `The headers must match an export exactly:\n\`${exports.HEADERS.join(',')}\`\nThis file has:\n\`${headers.join(',').slice(0, 500)}\`` }
     }
     if (rows.length - 1 > MAX_ROWS) return { error: `That's ${rows.length - 1} rows; the most one import takes is ${MAX_ROWS}.` }
@@ -102,7 +108,7 @@ exports.importCsv = async (csv, { importer, members }) => {
         // The board: kind + board id, else its name
         let kind = row.kind.toLowerCase(), item = boardOf(kind, row.board)
         if (!item) [kind, item] = boardByName(row.board_name || row.board)
-        if (!item) { fail(`no arcade event or scenario "${row.board || row.board_name}"`); continue }
+        if (!item) { fail(`no board "${row.board || row.board_name}"`); continue }
 
         // The racer: Discord id, else username
         const idOk = /^\d{17,20}$/.test(row.discord_id)
@@ -118,14 +124,25 @@ exports.importCsv = async (csv, { importer, members }) => {
         if (row.platform && !records.PLATFORMS.includes(row.platform)) { fail(`platform must be ${records.PLATFORMS.join(', ')} or empty`); continue }
         if (row.proof && !/^https?:\/\/\S+$/i.test(row.proof)) { fail('proof must be a link (starting with https://)'); continue }
         const date = row.date ? Date.parse(row.date) : NaN
+        // The details, checked like a submission's (unknown ones are an error, so a typo isn't silently dropped)
+        let more = {}
+        if (details) {
+            const given = Object.fromEntries(DETAILS.map(f => [f, row[f].toLowerCase()]))
+            const checked = { ...tourDetails(kind, item.id, given), difficulty: kind == 'fullgame' ? data.difficulties.find(d => d.toLowerCase() == given.difficulty) ?? null : null }
+            if (given.layout == 'standard') given.layout = ''
+            const bad = DETAILS.find(f => given[f] && !checked[f])
+            if (bad) { fail(`"${row[bad]}" isn't a ${bad} for that board`); continue }
+            more = Object.fromEntries(DETAILS.map(f => [f, checked[f] ?? '']))
+        }
 
         if (existing) {
             // Correcting in place: only what differs (a date within a minute counts as the same; spreadsheets drop
-            // milliseconds and sometimes the time zone)
-            const next = { kind, target: item.id, user: racer.id, time: seconds, platform: row.platform, proof: row.proof, notes: clean(row.notes).slice(0, 120) }
+            // milliseconds and sometimes the time zone); a detail cleared in the file is removed
+            const next = { kind, target: item.id, user: racer.id, time: seconds, platform: row.platform, proof: row.proof, notes: clean(row.notes).slice(0, 120), ...more }
             const changes = Object.fromEntries(Object.entries(next).filter(([k, v]) => (existing[k] ?? '') != v))
             if (Number.isFinite(date) && Math.abs(date - (existing.date ?? 0)) > 60 * 1000) changes.date = date
             if (!Object.keys(changes).length) { result.unchanged++; continue }
+            for (const f of DETAILS) if (changes[f] === '') changes[f] = null  // removed from the database
             await records.updateTime(existing.id, { ...changes, editedBy: importer.id, editedAt: Date.now() })
             result.updated++
             continue
@@ -134,6 +151,7 @@ exports.importCsv = async (csv, { importer, members }) => {
         const res = await submit({
             kind, target: item.id, member: importer, memberId: importer.id, racer, trusted: true, keepPlatform: true, announce: false,
             time: formatTime(seconds), platform: row.platform || undefined, proof: row.proof, notes: row.notes, date: Number.isFinite(date) ? date : undefined,
+            ...more,
         })
         if (res.error) fail(res.error)
         else if (!res.duplicate) result.saved++

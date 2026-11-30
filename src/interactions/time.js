@@ -12,7 +12,7 @@ const { submit } = require('../submit.js')
 //   time_save_<kind>_<target>   the form: saves the time (src/submit.js) and redraws the card with it on the leaderboard
 // People who may submit for others (server managers, /submitter) get a "Racer" picker in the form.
 // A tour's boards (its final, its races) ask who raced (the tour's characters) and the run (podium or underdog, with
-// the layout on a race that has several) in place of notes; submitters get the Racer picker in place of the platform,
+// the layout on a race that has several, and the vehicle class on a speeder tour) in place of notes; submitters get the Racer picker in place of the platform,
 // which is then the racer's usual one.
 const KINDS = {
     arcade: { item: data.event, page: pages.arcadeEvent },
@@ -59,19 +59,24 @@ module.exports = {
                 const last = records.allTimes().find(t => t.user == member_id && t.character && (t.kind == 'tour' ? t.target : data.tourRace(t.target)?.tour) == tour.id)?.character
                 const character = new StringSelectMenuBuilder().setCustomId('character').setRequired(true).setMinValues(1).setMaxValues(1).setPlaceholder('Who you raced as')
                     .addOptions(data.tourCharacters(tour.id).map(r => ({ label: r.name, value: r.id, emoji: emoji.named(data.characterEmoji(r.name)), default: r.id == last })))
-                // Podium or underdog, times each layout the race has besides the standard one ("Underdog run, with mines")
+                // Podium or underdog, times each layout the race has besides the standard one ("Underdog run, with mines"),
+                // and on a speeder tour times the vehicle class raced ("Underdog / Skim Speeder"): a form holds five fields,
+                // so the class shares this one (value run:layout:vehicle)
                 const layouts = kind == 'mprace' && item.layouts.length > 1 ? item.layouts : ['Standard']
-                const run = new StringSelectMenuBuilder().setCustomId('run').setRequired(true).setMinValues(1).setMaxValues(1).setPlaceholder('Podium or underdog run')
-                    .addOptions(records.RUNS.flatMap(r => layouts.map(l => ({
-                        label: `${r == 'podium' ? 'Podium' : 'Underdog'} run${l == 'Standard' ? '' : `, ${l == 'Mines' ? 'with mines' : 'Scorching'}`}`,
-                        value: `${r}:${l.toLowerCase()}`,
+                const vehicles = tour.vehicles == 'Podracer' ? [null] : records.VEHICLES
+                const runLabel = r => r == 'podium' ? 'Podium' : 'Underdog'
+                const run = new StringSelectMenuBuilder().setCustomId('run').setRequired(true).setMinValues(1).setMaxValues(1)
+                    .setPlaceholder(vehicles[0] ? 'Podium or underdog run, and your vehicle' : 'Podium or underdog run')
+                    .addOptions(records.RUNS.flatMap(r => layouts.flatMap(l => vehicles.map(v => ({
+                        label: `${v ? `${runLabel(r)} / ${data.vehicleClassById(v).name}` : `${runLabel(r)} run`}${l == 'Standard' ? '' : `, ${l == 'Mines' ? 'with mines' : 'Scorching'}`}`,
+                        value: [r, l.toLowerCase(), v].filter(Boolean).join(':'),
                         description: r == 'podium' ? 'Racing at the front, without the underdog rewards' : 'Labelled Underdog during the tour (a 12th place on your record)',
-                        emoji: emoji.named(r == 'podium' ? 'run_Favourite' : 'run_Underdog'),
-                    }))))
+                        emoji: v ? emoji.vehicle[data.vehicleClassById(v).name] : emoji.named(r == 'podium' ? 'run_Favourite' : 'run_Underdog'),
+                    })))))
                 modal.addLabelComponents(
                     new LabelBuilder().setLabel('Time').setTextInputComponent(field('time', TextInputStyle.Short, { required: true, placeholder: '2:09.01 or 20901', max: 12 })),
                     new LabelBuilder().setLabel('Character').setStringSelectMenuComponent(character),
-                    new LabelBuilder().setLabel('Run').setStringSelectMenuComponent(run),
+                    new LabelBuilder().setLabel(vehicles[0] ? 'Run and vehicle' : 'Run').setStringSelectMenuComponent(run),
                     new LabelBuilder().setLabel('Proof (optional)').setDescription('A link to a video or screenshot')
                         .setTextInputComponent(field('proof', TextInputStyle.Short, { placeholder: 'https://youtu.be/…', max: 200 })),
                     forOthers ? new LabelBuilder().setLabel('Racer').setDescription('Leave empty to submit your own time')
@@ -97,11 +102,11 @@ module.exports = {
         const f = interaction.fields
         const optional = fn => { try { return fn() } catch { return null } }  // a field the form didn't have
         const racer = optional(() => f.getSelectedUsers('racer'))?.first()
-        const [run, layout] = optional(() => f.getStringSelectValues('run')[0])?.split(':') ?? []
+        const [run, layout, vehicle] = optional(() => f.getStringSelectValues('run')[0])?.split(':') ?? []
         const result = await submit({ kind, target, member: interaction.member, memberId: member_id, racer,
             time: f.getTextInputValue('time'), platform: optional(() => f.getStringSelectValues('platform')[0]), proof: f.getTextInputValue('proof'),
             ...(kind == 'fullgame' ? { difficulty: f.getStringSelectValues('difficulty')[0] }
-                : run ? { character: f.getStringSelectValues('character')[0], run, layout }
+                : run ? { character: f.getStringSelectValues('character')[0], run, layout, vehicle }
                 : { notes: f.getTextInputValue('notes') }) })
         if (result.error) return whisper(interaction, result.error)
         if (interaction.isFromMessage()) {

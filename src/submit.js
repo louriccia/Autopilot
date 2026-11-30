@@ -16,16 +16,18 @@ const BOARDS = {
 }
 exports.board = (kind, target) => BOARDS[kind]?.item(target) ?? null
 
-// A tour time's details, checked: a character who races that tour, podium or underdog, and a layout the race has
-// besides its standard one (mines | scorching); anything else is dropped (null). Other boards have none.
-exports.tourDetails = (kind, target, { character, run, layout } = {}) => {
+// A tour time's details, checked: a character who races that tour, podium or underdog, a layout the race has
+// besides its standard one (mines | scorching), and on a speeder tour the vehicle class (records.VEHICLES); anything
+// else is dropped (null). Other boards have none.
+exports.tourDetails = (kind, target, { character, run, layout, vehicle } = {}) => {
     const tour = kind == 'tour' ? data.tour(target) : kind == 'mprace' ? data.tour(data.tourRace(target)?.tour) : null
-    if (!tour) return { character: null, run: null, layout: null }
+    if (!tour) return { character: null, run: null, layout: null, vehicle: null }
     const layouts = kind == 'mprace' ? data.tourRace(target).layouts.map(l => l.toLowerCase()) : []
     return {
         character: data.tourCharacters(tour.id).some(r => r.id == character) ? character : null,
         run: records.RUNS.includes(run) ? run : null,
         layout: layouts.length > 1 && layout != 'standard' && layouts.includes(layout) ? layout : null,  // a race with one layout needs no word for it
+        vehicle: tour.vehicles != 'Podracer' && records.VEHICLES.includes(vehicle) ? vehicle : null,
     }
 }
 
@@ -43,16 +45,16 @@ exports.formatTime = records.formatTime
 // proofType: 'video' | 'screenshot' | 'claim' when the caller knows better than the proof link (a typed claim's proof is
 // its message link; a screenshot post's too). pay: false skips credits (backfills that pay separately).
 // src: { run, user, name }, the speedrun.com run and account the time comes from (src/speedrun.js). difficulty: a
-// full-game run's campaign difficulty (data.difficulties). character, run, layout: a tour time's racer id, podium |
-// underdog, and mines | scorching on a race that has those (exports.tourDetails).
-exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, platform, proof, notes, trusted, date, youtube, keepPlatform, announce = true, proofType, pay = true, src, difficulty, character, run, layout }) => {
+// full-game run's campaign difficulty (data.difficulties). character, run, layout, vehicle: a tour time's racer id, podium |
+// underdog, mines | scorching on a race that has those, and the vehicle class (exports.tourDetails).
+exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, platform, proof, notes, trusted, date, youtube, keepPlatform, announce = true, proofType, pay = true, src, difficulty, character, run, layout, vehicle }) => {
     if (!database) return { error: "Times can't be saved right now (no database)." }
     const item = exports.board(kind, target)
     if (!item) return { error: "That isn't an arcade event, scenario, tour or speedrun category." }
     const time = records.parseTime(rawTime, { hours: kind == 'fullgame' })
     if (time == null) return { error: kind == 'fullgame' ? `"${exports.clean(rawTime)}" isn't a time. Use hours:minutes:seconds like 2:44:44.35.` : `"${exports.clean(rawTime)}" isn't a time. Use minutes:seconds like 1:08.92, or just the digits like 10892.` }
     if (!data.difficulties.includes(difficulty)) difficulty = null
-    ;({ character, run, layout } = exports.tourDetails(kind, target, { character, run, layout }))
+    ;({ character, run, layout, vehicle } = exports.tourDetails(kind, target, { character, run, layout, vehicle }))
     proof = String(proof ?? '').trim()
     if (proof && !/^https?:\/\/\S+$/i.test(proof)) return { error: 'The proof needs to be a link (starting with https://).' }
     let user = memberId
@@ -86,7 +88,7 @@ exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, 
     // The points standings over the main 50, around the save, for its announcement
     const main = kind == 'arcade' && data.boardSetsWith(target).some(s => s.id == 'main') && data.boardSet('main').items.map(e => e.id)
     const pointsBefore = main && records.points('arcade', main)
-    const { id: timeId, duplicate, updated } = await records.addTime({ kind, target, user, submittedBy: memberId, time, platform, proof, notes: exports.clean(notes).slice(0, 120), date, youtube, src: src?.run, srcUser: src?.user, srcName: src?.name, difficulty: kind == 'fullgame' ? difficulty : null, character, run, layout })
+    const { id: timeId, duplicate, updated } = await records.addTime({ kind, target, user, submittedBy: memberId, time, platform, proof, notes: exports.clean(notes).slice(0, 120), date, youtube, src: src?.run, srcUser: src?.user, srcName: src?.name, difficulty: kind == 'fullgame' ? difficulty : null, character, run, layout, vehicle })
     const board = records.leaderboard(kind, target)
     const rank = board.findIndex(t => t.user == user) + 1
     const best = board[rank - 1]

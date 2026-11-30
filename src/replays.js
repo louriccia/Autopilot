@@ -90,10 +90,13 @@ exports.matchTitle = (title, { anyTime = false } = {}) => {
 // final takes 3:30 and up, so that planet's or track's name with a time from 3:10 is the tour's. A title naming one of
 // the tour's earlier tracks is that race's ("1:12.53 Rhodochrosite Run Multiplayer Tour"), not the final. -> { tour, seconds }
 const FINAL_PLACES = [['multiplayer-tour', /der?ven\s*acos|galactic\s*gauntlet/i], ['podracing-tour', /mos\s*espa/i]]  // "Deven Acos" happens
-// The fastest a tour's final can take (The Galactic Gauntlet takes 3:30 and up; Mos Espa Speedway, 2:20 or so), and
-// the slowest any final does: a time outside it is another race's, or a misread
-const FINAL_MIN = { 'multiplayer-tour': 190, 'podracing-tour': 60 }
-const isFinal = (tour, seconds) => seconds >= FINAL_MIN[tour.id] && seconds <= 900
+// The fastest a tour's final can take, and the slowest any final does: a time outside it is another race's, or a
+// misread. The Galactic Gauntlet's record was 3:05 by late November 2026 with sub-3:00 expected, so 2:30 when the
+// tour itself is known (named, or read off its screens); a title naming only Derven Acos / the Gauntlet (placed) keeps
+// 3:10, which every arcade event there is under even at bronze. Mos Espa Speedway takes 2:20 or so.
+const FINAL_MIN = { 'multiplayer-tour': 150, 'podracing-tour': 60 }
+const PLACED_MIN = { 'multiplayer-tour': 190, 'podracing-tour': 60 }
+const isFinal = (tour, seconds, { placed = false } = {}) => seconds >= (placed ? PLACED_MIN : FINAL_MIN)[tour.id] && seconds <= 900
 const earlierTrack = (tour, title) => tour.stops.some(stop => stop.tracks.some(id => id != tour.final.track && words(title).includes(words(data.track(id).name))))
 exports.matchTourTitle = title => {
     title = unitTimes(title)
@@ -105,15 +108,19 @@ exports.matchTourTitle = title => {
     const id = named.length == 1 ? named[0][0] : !named.length && placed.length == 1 ? placed[0][0] : bare ? 'multiplayer-tour' : null
     const tour = id && data.tour(id)
     if (!tour || earlierTrack(tour, title)) return null
-    const seconds = [...title.matchAll(/(?<![\d:.])(?:\d{1,2}:)?\d{1,2}[.:]\d{2}(?![\d:.])/g)].map(m => readTime(m[0])).find(s => isFinal(tour, s))
+    const onlyPlaced = !named.length && !bare
+    const seconds = [...title.matchAll(/(?<![\d:.])(?:\d{1,2}:)?\d{1,2}[.:]\d{2}(?![\d:.])/g)].map(m => readTime(m[0])).find(s => isFinal(tour, s, { placed: onlyPlaced }))
     return seconds ? { tour, seconds, ...exports.tourRunOf(tour, title) } : null
 }
 // What a tour run's title or post says about it: podium or underdog when it says exactly one of them ("Former Underdog
-// WR 3:16.55", "Podium Run MP Tour"), and the character when it names exactly one of the tour's
+// WR 3:16.55", "Podium Run MP Tour"), the character when it names exactly one of the tour's, and the vehicle class when
+// it names exactly one ("Skim Speeder WR", "land speeder")
+const VEHICLE_WORDS = { 'speeder-bike': /\bspeeder\s*bikes?\b/i, landspeeder: /\bland\s*speeders?\b/i, 'skim-speeder': /\bskim\s*speeders?\b/i }
 exports.tourRunOf = (tour, text) => {
     const runs = records.RUNS.filter(r => new RegExp(`\\b${r}`, 'i').test(text))
     const characters = data.tourCharacters(tour.id).filter(r => words(text).includes(words(r.name)))
-    return { run: runs.length == 1 ? runs[0] : null, character: characters.length == 1 ? characters[0].id : null }
+    const vehicles = tour.vehicles == 'Podracer' ? [] : records.VEHICLES.filter(v => VEHICLE_WORDS[v].test(text))
+    return { run: runs.length == 1 ? runs[0] : null, character: characters.length == 1 ? characters[0].id : null, vehicle: vehicles.length == 1 ? vehicles[0] : null }
 }
 // A posted or uploaded video's run: an arcade event's (matchTitle), else a tour final's (matchTourTitle)
 exports.matchVideoTitle = title => exports.matchTitle(title) ?? exports.matchTourTitle(title)
@@ -359,7 +366,7 @@ exports.handle = async (message, { announce = true, anywhere = false, racer: cho
         const [kind, item] = match.tour ? ['tour', match.tour] : ['arcade', match.event]
         const result = await submit({
             kind, target: item.id, member: message.member, memberId: message.author.id, racer, trusted: true,
-            time: formatTime(match.seconds), proof, date, youtube, announce, proofType, run: match.run, character: match.character,
+            time: formatTime(match.seconds), proof, date, youtube, announce, proofType, run: match.run, character: match.character, vehicle: match.vehicle,
         })
         results.push({ label, event: item.name, time: formatTime(match.seconds), racer: racer.id, ...result })
     }
@@ -515,7 +522,7 @@ exports.handleMention = async message => {
         const result = await submit({
             kind, target: item.id, member: message.member, memberId: message.author.id, racer, trusted: true,
             time: formatTime(given.seconds), proof: video ? `https://youtu.be/${video}` : (clip ?? image)?.url ?? (shot ?? message).url, date: tsrc.posted,
-            proofType: video || clip ? 'video' : shot ? 'screenshot' : 'claim', run: tour?.run, character: tour?.character,
+            proofType: video || clip ? 'video' : shot ? 'screenshot' : 'claim', run: tour?.run, character: tour?.character, vehicle: tour?.vehicle,
         })
         console.log(`[mention] ${message.author.username} for ${racer.username}: "${item.name} ${formatTime(given.seconds)}" -> ${result.error ?? result.message}`)
         if (!result.error) await confirm(message, [result])

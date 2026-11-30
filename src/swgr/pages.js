@@ -109,7 +109,9 @@ const RATINGS = { up: 'thumbsUp', neutral: 'thumbsNeutral', down: 'thumbsDown' }
 // A tour's times also show who raced (the character's headshot, before the name), an underdog run (the game's underdog
 // icon; podium runs go unmarked) and a race's layout other than the standard one (mines, Scorching), after the time.
 const LAYOUT_EMOJI = { mines: 'ab_Mines', scorching: 'cond_Burning' }
-const tourMarks = t => [t.run == 'underdog' && emoji.named('run_Underdog'), t.layout && emoji.named(LAYOUT_EMOJI[t.layout])].filter(Boolean).join('')
+// A speeder tour's time also shows its vehicle class's icon, first.
+const vehicleMark = id => (c => c ? cls(c.name) : '')(id && data.vehicleClassById(id))
+const tourMarks = t => [vehicleMark(t.vehicle), t.run == 'underdog' && emoji.named('run_Underdog'), t.layout && emoji.named(LAYOUT_EMOJI[t.layout])].filter(Boolean).join('')
 const characterMark = t => (r => r ? `${face(r.name)} ` : '')(t.character && data.racer(t.character))
 const timeLine = (t, rank) => {
     const rating = t.kind && RATINGS[records.ratingOf(t.kind, t.target, t.user)]
@@ -140,10 +142,10 @@ function bountyPosted(b) {
 }
 // A board's community times as shown: the top 5, plus whoever is looking (src/viewer.js) with the places either side
 // of theirs, and their rival if they're further down; each with its place a day ago (was)
-// run: a tour board's podium or underdog runs only
-const shownTimes = (kind, target, { run } = {}) => {
-    const was = ranksBefore(records.leaderboard(kind, target, { before: Date.now() - MOVED, run }).map((t, i) => ({ ...t, rank: i + 1 })))
-    const board = records.leaderboard(kind, target, { run }).map((t, i) => ({ ...t, rank: i + 1, was: was[t.user] }))
+// run, character, vehicle: a tour board's podium or underdog runs, one character's, one vehicle class's only
+const shownTimes = (kind, target, { run, character, vehicle } = {}) => {
+    const was = ranksBefore(records.leaderboard(kind, target, { before: Date.now() - MOVED, run, character, vehicle }).map((t, i) => ({ ...t, rank: i + 1 })))
+    const board = records.leaderboard(kind, target, { run, character, vehicle }).map((t, i) => ({ ...t, rank: i + 1, was: was[t.user] }))
     const me = viewer.id(), rival = records.rivalOf(me)
     const mine = board.find(t => t.user == me)?.rank
     return board.filter(t => t.rank <= 5 || (mine && Math.abs(t.rank - mine) <= 1) || (rival && t.user == rival))
@@ -559,14 +561,21 @@ function arcadeCategory(categoryId, view) {
 const buildExpanded = message => /"details_[^"]*_hide"/.test(JSON.stringify(message?.components?.map(c => c.toJSON?.() ?? c) ?? []))
 // Likewise a scenario card's schedule (schedule_<target>_<show|hide>), and both together for redraws: { expanded, schedule }
 const scheduleShown = message => /"schedule_[^"]*_hide"/.test(JSON.stringify(message?.components?.map(c => c.toJSON?.() ?? c) ?? []))
-// A tour board's view (runsRow): the runs_ button that's disabled is the one shown
-const runsShown = message => {
+// A tour board's view (runsRow): the runs_ button that's disabled is the run shown, and every runs_ button carries the
+// character and vehicle filters (runs_<kind>_<target>_<run>_<character>_<vehicle>, 'all' for none)
+const tourView = message => {
     const find = c => Array.isArray(c) ? c.map(find).find(Boolean) : c && typeof c == 'object'
-        ? (/^runs_/.test(c.custom_id ?? '') && c.disabled ? c.custom_id.split('_').at(-1) : find(Object.values(c))) : null
-    const view = find(message?.components?.map(c => c.toJSON?.() ?? c) ?? [])
-    return records.RUNS.includes(view) ? view : null
+        ? (/^runs_/.test(c.custom_id ?? '') && c.disabled ? c.custom_id : find(Object.values(c))) : null
+    const [, , , run, character, vehicle] = (find(message?.components?.map(c => c.toJSON?.() ?? c) ?? []) ?? '').split('_')
+    return tourFilters({ runs: run, character, vehicle })
 }
-const cardState = message => ({ expanded: buildExpanded(message), schedule: scheduleShown(message), runs: runsShown(message) })
+// A view's filters, checked: unknown or 'all' -> null
+const tourFilters = ({ runs, character, vehicle } = {}) => ({
+    runs: records.RUNS.includes(runs) ? runs : null,
+    character: character && data.racer(character) ? character : null,
+    vehicle: records.VEHICLES.includes(vehicle) ? vehicle : null,
+})
+const cardState = message => ({ expanded: buildExpanded(message), schedule: scheduleShown(message), ...tourView(message) })
 
 // The build starts condensed: one line (vehicle, speed, how many parts and abilities) with "Show details" beside it,
 // like the track line; shown (expanded), the line gets "Hide details" and the full build follows. The state lives in
@@ -883,24 +892,49 @@ const layoutLine = r => r.layouts.length > 1 || r.layouts[0] != 'Standard'
 
 // The best podium run and the best underdog run (a record line each), so a board shows both records whichever is
 // faster: "[favourite] Podium 2:09.01 Name / [underdog] Underdog 2:01.00 Name"
-const runRecords = (kind, target) => records.RUNS.map(run => {
-    const best = records.leaderboard(kind, target, { run })[0]
+// (filters: one character's, one vehicle class's)
+const runRecords = (kind, target, { character, vehicle } = {}) => records.RUNS.map(run => {
+    const best = records.leaderboard(kind, target, { run, character, vehicle })[0]
     return best && `${emoji.named(run == 'podium' ? 'run_Favourite' : 'run_Underdog')} ${run == 'podium' ? 'Podium' : 'Underdog'} ${best.proof ? `[${boardTime(best.time)}](<${best.proof}>)` : boardTime(best.time)} ${characterMark(best)}${racerName(best.user)}`
 }).filter(Boolean).join(' / ')
-// Which runs the board shows (cardState runs): all, podium or underdog, as three buttons, the shown one disabled
-function runsRow(kind, target, view) {
+// A tour board's view ({ runs, character, vehicle }) as the ids carry it: run_character_vehicle, 'all' for none
+const viewKey = ({ runs, character, vehicle } = {}, change = {}) => (v => [v.runs, v.character, v.vehicle].map(x => x ?? 'all').join('_'))({ runs, character, vehicle, ...change })
+// Which runs the board shows (cardState runs): all, podium or underdog, as three buttons, the shown one disabled; each
+// keeps the character and vehicle filters
+function runsRow(kind, target, view = {}) {
     return new ActionRowBuilder().addComponents([[null, 'All runs', 'stopwatch'], ['podium', 'Podium', 'run_Favourite'], ['underdog', 'Underdog', 'run_Underdog']].map(([run, label, e]) =>
-        new ButtonBuilder().setCustomId(`runs_${kind}_${target}_${run ?? 'all'}`).setLabel(label).setEmoji(emoji.component(emoji.named(e)))
-            .setStyle(ButtonStyle.Secondary).setDisabled((view ?? null) == run)))
+        new ButtonBuilder().setCustomId(`runs_${kind}_${target}_${viewKey(view, { runs: run })}`).setLabel(label).setEmoji(emoji.component(emoji.named(e)))
+            .setStyle(ButtonStyle.Secondary).setDisabled((view.runs ?? null) == run)))
 }
+// The character and vehicle filter (tourfilter_<kind>_<target>_<view>, values character:<id> | vehicle:<id>, 'all' to
+// clear): the characters and vehicle classes with a time on the board, so a Shade player can see only Shade runs. One
+// menu for both (a card's components are limited); the board's heading says what's filtered. Null with nothing to filter.
+function filterRow(kind, target, view = {}) {
+    const all = records.allTimes().filter(t => t.kind == kind && t.target == target)
+    const characters = [...new Set([...all.map(t => t.character), view.character].filter(Boolean))].map(id => data.racer(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name))
+    const vehicles = records.VEHICLES.filter(v => v == view.vehicle || all.some(t => t.vehicle == v))
+    if (!characters.length && !vehicles.length) return null
+    const count = (f, v) => new Set(all.filter(t => t[f] == v).map(t => t.user)).size
+    const options = [
+        ...(view.character ? [{ label: 'All characters', value: 'character:all', emoji: emoji.named('stopwatch') }] : []),
+        ...characters.filter(r => r.id != view.character).map(r => ({ label: r.name, value: `character:${r.id}`, emoji: emoji.named(data.characterEmoji(r.name)), description: `${count('character', r.id)} racers` })),
+        ...(view.vehicle ? [{ label: 'All vehicles', value: 'vehicle:all', emoji: emoji.named('stopwatch') }] : []),
+        ...vehicles.filter(v => v != view.vehicle).map(v => (c => ({ label: c.name, value: `vehicle:${v}`, emoji: cls(c.name), description: `${count('vehicle', v)} racers` }))(data.vehicleClassById(v))),
+    ]
+    return select(`tourfilter_${kind}_${target}_${viewKey(view)}`, filterName(view) ? `Showing ${filterName(view)}: pick another or clear it` : 'Show one character or vehicle', options)
+}
+// "Shade / Skim Speeder", or null without filters
+const filterName = ({ character, vehicle } = {}) => [character && data.racer(character)?.name, vehicle && data.vehicleClassById(vehicle)?.name].filter(Boolean).join(' / ') || null
 // A tour board's times: the records by run, the view's times, and how they're timed
-function addTourBoard(container, kind, target, view, note) {
-    const lines = shownTimes(kind, target, { run: view }).map(x => timeLine(x, x.rank))
+function addTourBoard(container, kind, target, view = {}, note) {
+    const { runs, character, vehicle } = view
+    const lines = shownTimes(kind, target, { run: runs, character, vehicle }).map(x => timeLine(x, x.rank))
+    const heading = [filterName(view), runs && `${runs == 'podium' ? 'Podium' : 'Underdog'} runs`].filter(Boolean).join(' / ')
     addLeaderboard(container, kind, target, [
         ...bountyLines(kind, target),
-        !view && runRecords(kind, target),
-        view && `**${view == 'podium' ? 'Podium' : 'Underdog'} runs**`,
-        ...(lines.length ? lines : [view ? `-# No ${view} runs yet.` : '-# No times yet. Be the first to submit one!']),
+        heading && `**${heading}**`,
+        !runs && runRecords(kind, target, { character, vehicle }),
+        ...(lines.length ? lines : [heading ? '-# No runs like these yet.' : '-# No times yet. Be the first to submit one!']),
         note,
         boardCount(kind, target),
     ].filter(Boolean).join('\n'))
@@ -910,7 +944,8 @@ function addTourBoard(container, kind, target, view, note) {
 // people post from the tour's results screen is a fair leaderboard. The header has the race count and the planets in
 // order (the game's "?" for the Podracing Tour's racing memories, drawn from several planets), then the final beside
 // a button to its track, then the times.
-function tourInfo(tourId, { runs } = {}) {
+function tourInfo(tourId, options = {}) {
+    const view = tourFilters(options)
     const t = data.tour(tourId)
     const track = data.track(t.final.track)
     const files = new Files()
@@ -927,8 +962,8 @@ function tourInfo(tourId, { runs } = {}) {
     ], [`track_${track.id}`, track.name, emoji.planet[track.planet]])
 
     container.addSeparatorComponents(separator())
-    addTourBoard(container, 'tour', t.id, runs, '-# Your time in the final race, as its results screen shows it')
-    return page(container, files, [boardsSelect('tour'), stopSelect(`${t.id}:final`), recordButtons('tour', t.id), runsRow('tour', t.id, runs)])
+    addTourBoard(container, 'tour', t.id, view, '-# Your time in the final race, as its results screen shows it')
+    return page(container, files, [boardsSelect('tour'), stopSelect(`${t.id}:final`), recordButtons('tour', t.id), runsRow('tour', t.id, view), filterRow('tour', t.id, view)].filter(Boolean))
 }
 
 // A tour's stop: every race it can draw there (A-Z), like the community's tracker sheet: each with its facts, its podium and
@@ -961,8 +996,9 @@ function mpStopInfo(tourId, planetId) {
 }
 
 // One race of a tour (/tour race): its facts beside a button to its track, its layouts and conditions, then its board.
-// runs: the view (all, podium, underdog)
-function mpRaceInfo(raceId, { runs } = {}) {
+// options: the view (runs: podium | underdog, character, vehicle; tourFilters)
+function mpRaceInfo(raceId, options = {}) {
+    const view = tourFilters(options)
     const r = data.tourRace(raceId)
     const t = data.tour(r.tour)
     const track = data.track(r.track)
@@ -978,9 +1014,9 @@ function mpRaceInfo(raceId, { runs } = {}) {
     sectionWithButton(container, [raceFacts(r), layoutLine(r), r.conditions.length ? r.conditions.join(' / ') : null],
         [`track_${track.id}`, track.name, emoji.planet[track.planet]])
     container.addSeparatorComponents(separator())
-    addTourBoard(container, 'mprace', r.id, runs, '-# Your time in this race, as its results screen shows it')
+    addTourBoard(container, 'mprace', r.id, view, '-# Your time in this race, as its results screen shows it')
     const stop = tourStops(t).find(s => s.planet == r.planet)
-    return page(container, files, [boardsSelect('tour'), stopSelect(`${t.id}:${r.planet}`), raceSelect(stop.races, r.id), recordButtons('mprace', r.id), runsRow('mprace', r.id, runs)])
+    return page(container, files, [boardsSelect('tour'), stopSelect(`${t.id}:${r.planet}`), raceSelect(stop.races, r.id), recordButtons('mprace', r.id), runsRow('mprace', r.id, view), filterRow('mprace', r.id, view)].filter(Boolean))
 }
 
 // --- full-game speedruns ---

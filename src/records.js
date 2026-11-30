@@ -16,7 +16,8 @@
 // data/swgr/tours.json), 'mprace' (target = one of the races a tour's stops draw, data.tourRaces) or 'fullgame' (target = a speedrun.com full-game category, data/community/fullgame.json: a
 // real-time run, with the campaign difficulty it was on as difficulty). A tour's times (its final, its races) can say
 // who raced (character: a racer id, data.racers), whether it was a podium or an underdog run (run: podium | underdog)
-// and, on a race with more than one layout, which (layout: mines | scorching; none is the standard one). Pages read the in-memory copies below,
+// and, on a race with more than one layout, which (layout: mines | scorching; none is the standard one); a speeder tour's
+// can say the vehicle class raced (vehicle: speeder-bike | landspeeder | skim-speeder, VEHICLES). Pages read the in-memory copies below,
 // kept current by listeners that start with the bot (listen()), so building a card never waits on the database.
 const { PermissionFlagsBits } = require('discord.js')
 const { database } = require('./firebase.js')
@@ -72,13 +73,15 @@ exports.formatTime = s => {
     return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : m ? `${m}:${sec}` : rest.toFixed(2)
 }
 
-// Each person's best time, fastest first. before: the board as it stood then (only runs dated earlier); run: only
-// podium or underdog runs (a tour's boards)
+// Each person's best time, fastest first. before: the board as it stood then (only runs dated earlier); run,
+// character, vehicle: only podium or underdog runs, one character's, one vehicle class's (a tour's boards)
 exports.RUNS = ['podium', 'underdog']
-exports.leaderboard = (kind, target, { before, run } = {}) => {
+exports.VEHICLES = ['speeder-bike', 'landspeeder', 'skim-speeder']  // the classes a speeder tour is raced in (data.classes ids)
+exports.leaderboard = (kind, target, { before, run, character, vehicle } = {}) => {
     const best = {}
     for (const [id, t] of Object.entries(times)) {
         if (t.kind != kind || t.target != target || (before && t.date >= before) || (run && t.run != run)) continue
+        if ((character && t.character != character) || (vehicle && t.vehicle != vehicle)) continue
         if (!best[t.user] || t.time < best[t.user].time) best[t.user] = { id, ...t }
     }
     return Object.values(best).sort((a, b) => a.time - b.time || a.date - b.date)
@@ -150,7 +153,7 @@ exports.canSubmitForOthers = member => !!(member?.permissions?.has?.(PermissionF
 // Saves a time. If the same person already has that exact time on that board, it isn't saved twice: any new
 // details (platform, proof, notes) given this time replace the old ones instead, and blank ones keep what was there.
 // Returns { id, duplicate, updated: [the detail fields that changed] }.
-const DETAILS = ['platform', 'proof', 'notes', 'character', 'run', 'layout']
+const DETAILS = ['platform', 'proof', 'notes', 'character', 'run', 'layout', 'vehicle']
 // Video proof beats a screenshot: a repeat brings a video in over a screenshot (or a post), never the other way. The
 // date stays the earliest, so a screenshot posted first and its video later keep the screenshot's time.
 exports.isVideo = url => /youtu\.?be|twitch\.tv|streamable\.com|medal\.tv|vimeo\.com|\.(mp4|mov|webm|mkv)(\?|$)/i.test(url ?? '')
@@ -160,7 +163,7 @@ const replaces = (f, next, old) => !(f == 'proof' && exports.isVideo(old) && !ex
 // it in. None of those counts as an updated detail.
 exports.addTime = async entry => {
     entry = { ...entry, date: entry.date ?? Date.now() }
-    for (const f of ['youtube', 'src', 'srcUser', 'srcName', 'difficulty', 'character', 'run', 'layout']) if (!entry[f]) delete entry[f]
+    for (const f of ['youtube', 'src', 'srcUser', 'srcName', 'difficulty', 'character', 'run', 'layout', 'vehicle']) if (!entry[f]) delete entry[f]
     const same = Object.entries(times).find(([, t]) => t.kind == entry.kind && t.target == entry.target && t.user == entry.user && t.time == entry.time)
     if (same) {
         const [id, old] = same

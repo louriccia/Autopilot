@@ -55,6 +55,7 @@ Please cache rather than polling every few seconds: the times change when someon
 | `character` | `tour` and `mprace` times: who raced, a character id (`shade`, `sebulba`), when given |
 | `run` | `tour` and `mprace` times: `podium` or `underdog` (an underdog run, faster with the tour's underdog rewards), when given |
 | `layout` | `mprace` times on a race with more than one layout: `mines` or `scorching` (absent for the standard one) |
+| `vehicle` | Multiplayer Tour times (`tour` and `mprace`, not the Podracing Tour): the vehicle class raced, `speeder-bike`, `landspeeder` or `skim-speeder`, when given |
 | `src`, `srcUser`, `srcName` | the speedrun.com run id, runner id and runner name, for a run verified there (`https://www.speedrun.com/Star_Wars_Galactic_Racer/runs/<src>`); absent otherwise |
 
 ### `staff/<event id>/<key>`: the developer's and publisher's own times

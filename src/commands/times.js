@@ -20,6 +20,16 @@ const removable = interaction => {
 // /times export and import: spreadsheets of times (src/sheets.js). Export is once per EXPORT_EVERY per person; import
 // once per IMPORT_EVERY. Anyone can import their own times; people who can submit for others can import anyone's.
 const EXPORT_EVERY = 10 * 60 * 1000, IMPORT_EVERY = 60 * 1000, MAX_FILE = 2 * 1024 * 1024
+// What /times export offers (board: kind:target): every multiplayer time, a whole tour (its final and its races,
+// tours:<tour id>), then single boards with the multiplayer ones first (an empty search used to show only arcade events)
+const exportBoards = boards => [
+    { value: 'tours:all', name: 'All multiplayer times (both tours, finals and races)' },
+    ...data.tours.map(t => ({ value: `tours:${t.id}`, name: `${t.name}: the final and every race` })),
+    ...['tour', 'mprace', 'fullgame', 'scenario', 'arcade'].flatMap(k => boards.filter(b => b.value.startsWith(`${k}:`))),
+]
+const exportMatch = (kind, target) => kind == 'tours'
+    ? t => (t.kind == 'tour' || t.kind == 'mprace') && (target == 'all' || (t.kind == 'tour' ? t.target : data.tourRace(t.target)?.tour) == target)
+    : t => !target || (t.kind == kind && t.target == target)
 const lastUse = new Map()  // "<sub>:<user id>" -> time
 async function sheet(interaction, sub) {
     const sheets = require('../sheets.js')
@@ -33,7 +43,8 @@ async function sheet(interaction, sub) {
     if (sub == 'export') {
         const [kind, target] = (interaction.options.getString('board') ?? '').split(':')
         const racer = interaction.options.getUser('racer')
-        const times = records.allTimes().filter(t => (!target || (t.kind == kind && t.target == target)) && (!racer || t.user == racer.id))
+        const board = exportMatch(kind, target)
+        const times = records.allTimes().filter(t => board(t) && (!racer || t.user == racer.id))
             .sort((a, b) => a.kind.localeCompare(b.kind) || nameOf(a).localeCompare(nameOf(b)) || a.time - b.time)
         if (!times.length) { lastUse.delete(key); return interaction.editReply('No saved times match that.') }
         const names = {}
@@ -93,7 +104,7 @@ module.exports = {
             .addUserOption(o => o.setName('racer').setDescription('the racer to measure yourself against')))
         // Spreadsheets (src/sheets.js)
         .addSubcommand(sub => sub.setName('export').setDescription('download saved times as a CSV for spreadsheets')
-            .addStringOption(o => o.setName('board').setDescription('only this arcade event or scenario').setAutocomplete(true))
+            .addStringOption(o => o.setName('board').setDescription('only this board (an event, scenario, tour, tour race or full-game category) or tour').setAutocomplete(true))
             .addUserOption(o => o.setName('racer').setDescription("only this racer's times")))
         .addSubcommand(sub => sub.setName('import').setDescription('add times from a CSV laid out like /times export')
             .addAttachmentOption(o => o.setName('file').setDescription('a .csv with the same headers as an export').setRequired(true))),
@@ -176,7 +187,8 @@ module.exports = {
     async autocomplete(interaction) {
         const q = interaction.options.getFocused().toLowerCase()
         if (interaction.options.getFocused(true).name == 'board') {
-            return interaction.respond(require('./submit.js').boards().filter(b => b.name.toLowerCase().includes(q)).slice(0, 25))
+            const { boards, search } = require('./submit.js')
+            return interaction.respond(search(exportBoards(boards()), q).slice(0, 25))
         }
         if (interaction.options.getFocused(true).name == 'event') {
             return interaction.respond(data.events.filter(e => e.name.toLowerCase().includes(q)).slice(0, 25).map(e => ({ name: e.name, value: e.id })))
