@@ -27,7 +27,8 @@ client.once(Events.ClientReady, async () => {
             const last = (await database.ref('digest/last').get()).val()
             const message = last?.message && await client.channels.fetch(last.channel).then(c => c.messages.fetch(last.message)).catch(() => null)
             if (!message) throw new Error('No live digest to replace.')
-            await message.edit(await digest.build(last.week, message.guild))
+            // `attachments: []` drops images a card redrawn over it left behind
+            await message.edit({ ...await digest.build(last.week, message.guild), attachments: [] })
             console.log(`Replaced the digest for the week of ${new Date(last.week).toISOString().slice(0, 10)}: ${message.url}`)
         } else {
             const start = digest.weekOf(Date.now()) - weeksAgo * 7 * 24 * 60 * 60 * 1000
