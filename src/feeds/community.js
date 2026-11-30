@@ -1,15 +1,13 @@
-// What people post about the game around the internet, for #community (COMMUNITY_CHANNEL_ID): the subreddit's top
-// posts of the day, YouTube videos about the game that catch on and popular Twitch clips; plus news articles, which go
+// What people post about the game around the internet, for #community (COMMUNITY_CHANNEL_ID): YouTube videos
+// about the game that catch on and popular Twitch clips; plus news articles, which go
 // with the official announcements in #news-and-media (PATCH_CHANNEL_ID). Each feed posts an item once (seen.posted)
 // and at most MAX_PER_CHECK at a time.
 // Each item is posted as its bare link, and Discord builds the preview: YouTube videos and Twitch clips play in the
-// channel, Reddit posts and articles get their own title and picture.
+// channel, articles get their own title and picture.
 const { CHANNELS: OFFICIAL } = require('./youtube.js')
 const twitch = require('./twitch.js')
 
 const MAX_PER_CHECK = 5
-const SUBREDDIT = 'StarWarsGalacticRacer'
-const REDDIT_TOP = 3              // a post counts once it's in the subreddit's top 3 of the day
 const YOUTUBE_MIN_VIEWS = 1000    // within YOUTUBE_WINDOW of upload
 const YOUTUBE_WINDOW = 2 * 864e5
 const SCAM = /\b(free|crack(ed)?|download|apk|mobile|giveaway|torrent|key ?gen)\b/i
@@ -32,22 +30,6 @@ function fresh(seen, items, preview) {
     const out = preview ? items.slice(0, 1) : items.filter(i => !seen.posted.includes(i.id)).slice(0, MAX_PER_CHECK)
     seen.posted = [...new Set([...out.map(i => i.id), ...seen.posted])].slice(0, 300)
     return out.map(i => ({ content: i.link }))
-}
-
-// The subreddit's top posts of the day, from its RSS feed (Reddit's API needs approval; the feed has no scores, so
-// "best" is the day's top few). Reddit rate-limits quickly: one request per check.
-const reddit = {
-    name: 'reddit',
-    channel: 'community',
-    every: 30 * 60 * 1000,
-    async check(seen, { preview = false } = {}) {
-        const res = await fetch(`https://www.reddit.com/r/${SUBREDDIT}/top/.rss?t=day&limit=${REDDIT_TOP}`, { headers: { 'User-Agent': USER_AGENT } })
-        if (!res.ok) throw new Error(`Reddit answered ${res.status}`)
-        const xml = await res.text()
-        const posts = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].slice(0, REDDIT_TOP)
-            .map(([, e]) => ({ id: tag(e, 'id'), link: e.match(/<link href="([^"]+)"/)?.[1] }))
-        return fresh(seen, posts, preview)
-    },
 }
 
 // YouTube videos about the game from anyone but the official channels (the youtube feed has those), once they reach
@@ -120,4 +102,6 @@ const news = {
     },
 }
 
-module.exports = [reddit, youtube, clips, news]
+// (r/StarWarsGalacticRacer's top posts were a feed too, from its RSS, until Reddit ended its RSS feeds in November 2026:
+// every feed answers 404, and its API needs approval.)
+module.exports = [youtube, clips, news]
