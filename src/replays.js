@@ -91,10 +91,9 @@ exports.matchTitle = (title, { anyTime = false } = {}) => {
 // the tour's earlier tracks is that race's ("1:12.53 Rhodochrosite Run Multiplayer Tour"), not the final. -> { tour, seconds }
 const FINAL_PLACES = [['multiplayer-tour', /der?ven\s*acos|galactic\s*gauntlet/i], ['podracing-tour', /mos\s*espa/i]]  // "Deven Acos" happens
 // The fastest a tour's final can take, and the slowest any final does: a time outside it is another race's, or a
-// misread. The Galactic Gauntlet's record was 3:05 by late November 2026 with sub-3:00 expected, so 2:30 when the
-// tour itself is known (named, or read off its screens); a title naming only Derven Acos / the Gauntlet (placed) keeps
-// 3:10, which every arcade event there is under even at bronze. Mos Espa Speedway takes 2:20 or so.
-const FINAL_MIN = { 'multiplayer-tour': 150, 'podracing-tour': 60 }
+// misread. submit.FINAL_MIN when the tour itself is known (named, or read off its screens); a title naming only Derven
+// Acos / the Gauntlet (placed) keeps 3:10, which every arcade event there is under even at bronze.
+const FINAL_MIN = require('./submit.js').FINAL_MIN
 const PLACED_MIN = { 'multiplayer-tour': 190, 'podracing-tour': 60 }
 const isFinal = (tour, seconds, { placed = false } = {}) => seconds >= (placed ? PLACED_MIN : FINAL_MIN)[tour.id] && seconds <= 900
 const earlierTrack = (tour, title) => tour.stops.some(stop => stop.tracks.some(id => id != tour.final.track && words(title).includes(words(data.track(id).name))))
@@ -236,8 +235,9 @@ const tourOf = (rows, seconds) => {
     return top?.[0] ?? data.tour(seconds < 180 ? 'podracing-tour' : 'multiplayer-tour')
 }
 
-// A read screen -> { event, seconds, title } (an arcade event) or { tour, seconds, title } (a tour's final race) or
-// null. names: the racer's Discord names, to pick their row. text: the post's own words; the standings column without
+// A read screen -> { event, seconds, title } (an arcade event) or { tour, seconds, title, run, character, vehicle } (a
+// tour's final race: the details as the post's words give them, tourRunOf; the summary page's BUILD panel gives the
+// vehicle class too) or null. names: the racer's Discord names, to pick their row. text: the post's own words; the standings column without
 // the TOUR COMPLETED title (a crop, a photo, the view after the finish) counts with more than 8 racers (a speeder
 // tour's 12) or when they say it's from a tour (Quick Race and Quick Podrace end on the same column), and a tour they
 // name ("multiplayer tour") is the one.
@@ -251,7 +251,10 @@ exports.matchScreen = (s, names = [], text = '') => {
         const seconds = Math.min(...s.rows.map(r => readTime(r.time)).filter(final))
         if (seconds == Infinity) return null
         const tour = said.length == 1 ? said[0] : s.vehicle ? data.tour(/pod/i.test(s.vehicle) ? 'podracing-tour' : 'multiplayer-tour') : tourOf([], seconds)
-        return isFinal(tour, seconds) ? { tour, seconds, title: 'tour summary' } : null
+        // its BUILD panel names the vehicle class, unless the post says another
+        const details = exports.tourRunOf(tour, text)
+        details.vehicle ??= tour.vehicles == 'Podracer' ? null : records.VEHICLES.find(v => VEHICLE_WORDS[v].test(s.vehicle ?? '')) ?? null
+        return isFinal(tour, seconds) ? { tour, seconds, title: 'tour summary', ...details } : null
     }
     if ((s.screen == 'tour_completed' || (s.screen == 'race_standings' && (s.rows.length > 8 || TOURISH.test(text)))) && s.rows.length) {
         // The racer's row by their Discord name, else the one with the person icon (the model misses or misplaces that
@@ -264,7 +267,7 @@ exports.matchScreen = (s, names = [], text = '') => {
         if (!final(seconds)) return null
         // gamertag: the in-game name of a row found by its icon, to remember for the racer (records.addGamertag)
         const tour = said.length == 1 ? said[0] : tourOf(s.rows, seconds)
-        return isFinal(tour, seconds) ? { tour, seconds, title: 'tour results', gamertag: named ? null : row.name } : null
+        return isFinal(tour, seconds) ? { tour, seconds, title: 'tour results', gamertag: named ? null : row.name, ...exports.tourRunOf(tour, text) } : null
     }
     if (s.screen == 'arcade_results') {
         const event = MEDALS.get(readMedals(s.medal_times))

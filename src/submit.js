@@ -16,6 +16,11 @@ const BOARDS = {
 }
 exports.board = (kind, target) => BOARDS[kind]?.item(target) ?? null
 
+// The fastest a tour's final can take: a typed time under it is a slip (2:19.78 for 3:19.78 once took the record and
+// its credits). The Galactic Gauntlet's record was 3:05 by late November 2026 with sub-3:00 expected; Mos Espa Speedway
+// takes 2:20 or so. Also what src/replays.js reads finals against.
+exports.FINAL_MIN = { 'multiplayer-tour': 150, 'podracing-tour': 60 }
+
 // A tour time's details, checked: a character who races that tour, podium or underdog, a layout the race has
 // besides its standard one (mines | scorching), and on a speeder tour the vehicle class (records.VEHICLES); anything
 // else is dropped (null). Other boards have none.
@@ -53,6 +58,7 @@ exports.submit = async ({ kind, target, member, memberId, racer, time: rawTime, 
     if (!item) return { error: "That isn't an arcade event, scenario, tour or speedrun category." }
     const time = records.parseTime(rawTime, { hours: kind == 'fullgame' })
     if (time == null) return { error: kind == 'fullgame' ? `"${exports.clean(rawTime)}" isn't a time. Use hours:minutes:seconds like 2:44:44.35.` : `"${exports.clean(rawTime)}" isn't a time. Use minutes:seconds like 1:08.92, or just the digits like 10892.` }
+    if (kind == 'tour' && time < (exports.FINAL_MIN[target] ?? 0)) return { error: `${exports.formatTime(time)} is faster than ${item.name}'s final can be run (under ${exports.formatTime(exports.FINAL_MIN[target])}). Check the minutes?` }
     if (!data.difficulties.includes(difficulty)) difficulty = null
     ;({ character, run, layout, vehicle } = exports.tourDetails(kind, target, { character, run, layout, vehicle }))
     proof = String(proof ?? '').trim()
