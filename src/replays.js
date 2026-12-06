@@ -120,7 +120,7 @@ const VEHICLE_WORDS = { 'speeder-bike': /\bspeeder\s*bikes?\b/i, landspeeder: /\
 // together ("katjamox", "02r0") or a letter off for 6+ letters ("Sebluba", "Quadinarros")
 const NAME_WORDS_ALONE_NOT = new Set(['ben', 'dud', 'bolt', 'bool', 'mox', 'sen', 'ary'])
 const CHARACTER_NICKNAMES = {
-    'goli-02-r0': ['goli and 02', 'goli and droid', 'o2r0', 'o2-r0', '02 ro', 'goli 02'],
+    'goli-02-r0': ['goli and 02', 'goli and droid', 'o2r0', 'o2-r0', '02 ro', 'o2 ro', '02ro', 'o2ro', 'goli 02'],
     'ben-quadinaros': ['quad', 'ben quad', 'quads'],
     'dud-bolt': ['dudbolt'],
     sebulba: ['bulba', 'seb'],

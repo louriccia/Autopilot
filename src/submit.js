@@ -28,9 +28,15 @@ exports.tourDetails = (kind, target, { character, run, layout, vehicle } = {}) =
     const tour = kind == 'tour' ? data.tour(target) : kind == 'mprace' ? data.tour(data.tourRace(target)?.tour) : null
     if (!tour) return { character: null, run: null, layout: null, vehicle: null }
     const layouts = kind == 'mprace' ? data.tourRace(target).layouts.map(l => l.toLowerCase()) : []
+    // Ids as saved, else written out ("Goli & 02-R0", "goli", "Skim Speeder": spreadsheets people fill in by hand);
+    // replays.characterIn is required here, not at the top, as replays.js requires this file
+    const compact = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    character = data.tourCharacters(tour.id).some(r => r.id == character) ? character : character ? require('./replays.js').characterIn(tour, String(character)) : null
+    run = records.RUNS.find(r => r == compact(run) || `${r}run` == compact(run)) ?? null
+    vehicle = records.VEHICLES.find(v => compact(v) == compact(vehicle)) ?? null
     return {
-        character: data.tourCharacters(tour.id).some(r => r.id == character) ? character : null,
-        run: records.RUNS.includes(run) ? run : null,
+        character,
+        run,
         layout: layouts.length > 1 && layout != 'standard' && layouts.includes(layout) ? layout : null,  // a race with one layout needs no word for it
         vehicle: tour.vehicles != 'Podracer' && records.VEHICLES.includes(vehicle) ? vehicle : null,
     }
