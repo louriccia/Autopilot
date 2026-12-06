@@ -115,11 +115,52 @@ exports.matchTourTitle = title => {
 // WR 3:16.55", "Podium Run MP Tour"), the character when it names exactly one of the tour's, and the vehicle class when
 // it names exactly one ("Skim Speeder WR", "land speeder")
 const VEHICLE_WORDS = { 'speeder-bike': /\bspeeder\s*bikes?\b/i, landspeeder: /\bland\s*speeders?\b/i, 'skim-speeder': /\bskim\s*speeders?\b/i }
+// A character goes by its full name, either name of a pair ("Goli", "02-R0"), its first or last name alone ("Lyren",
+// "Skandaro"; but not the words below, too common on their own), the nicknames here, and any of those written
+// together ("katjamox", "02r0") or a letter off for 6+ letters ("Sebluba", "Quadinarros")
+const NAME_WORDS_ALONE_NOT = new Set(['ben', 'dud', 'bolt', 'bool', 'mox', 'sen', 'ary'])
+const CHARACTER_NICKNAMES = {
+    'goli-02-r0': ['goli and 02', 'goli and droid', 'o2r0', 'o2-r0', '02 ro', 'goli 02'],
+    'ben-quadinaros': ['quad', 'ben quad', 'quads'],
+    'dud-bolt': ['dudbolt'],
+    sebulba: ['bulba', 'seb'],
+    'teemto-pagalies': ['teemto pagalies', 'teemto'],
+    'ody-mandrell': ['ody'],
+    'katja-mox': ['katya', 'katia', 'katya mox', 'katia mox'],
+    'kestar-bool': ['kestar bool', 'kes'],
+    'sen-fira': ['sen fira'],
+    'ary-quill': ['ary quill'],
+    'nik-skandaro': ['nik', 'nick skandaro', 'nikky'],
+    'soren-zaks': ['soren zak', 'zak'],
+    'griff-halloran': ['griff', 'halloran'],
+}
+const nameVariants = racer => {
+    const parts = racer.name.split(/\s*&\s*/)
+    const alone = racer.name.split(/[\s&]+/).filter(w => words(w).trim().length >= 3 && !NAME_WORDS_ALONE_NOT.has(words(w).trim()))
+    return [...new Set([racer.name, ...parts, ...alone, ...(CHARACTER_NICKNAMES[racer.id] ?? [])].map(n => words(n).trim()).filter(Boolean))]
+}
+const swapped = (a, b) => {  // two letters next to each other swapped ("Sebluba")
+    if (a.length != b.length) return false
+    const diff = [...a].flatMap((c, i) => c == b[i] ? [] : [i])
+    return diff.length == 2 && diff[1] == diff[0] + 1 && a[diff[0]] == b[diff[1]] && a[diff[1]] == b[diff[0]]
+}
+const close = (a, b) => a == b || (a.length >= 6 && b.length >= 6 && (oneOff(a, b) || swapped(a, b)))
+const namedIn = (said, variant) => {
+    const v = variant.split(' ')
+    for (let i = 0; i + v.length <= said.length; i++) if (v.every((w, j) => close(w, said[i + j]))) return true
+    const joined = v.join('')  // written together, over one word or two
+    return v.length > 1 && said.some((w, i) => w == joined || w + (said[i + 1] ?? '') == joined)
+}
+exports.characterIn = (tour, text) => {
+    const said = words(text).trim().split(' ')
+    const found = data.tourCharacters(tour.id).filter(r => nameVariants(r).some(n => namedIn(said, n)))
+    return found.length == 1 ? found[0].id : null
+}
 exports.tourRunOf = (tour, text) => {
     const runs = records.RUNS.filter(r => new RegExp(`\\b${r}`, 'i').test(text))
-    const characters = data.tourCharacters(tour.id).filter(r => words(text).includes(words(r.name)))
+    const character = exports.characterIn(tour, text)
     const vehicles = tour.vehicles == 'Podracer' ? [] : records.VEHICLES.filter(v => VEHICLE_WORDS[v].test(text))
-    return { run: runs.length == 1 ? runs[0] : null, character: characters.length == 1 ? characters[0].id : null, vehicle: vehicles.length == 1 ? vehicles[0] : null }
+    return { run: runs.length == 1 ? runs[0] : null, character, vehicle: vehicles.length == 1 ? vehicles[0] : null }
 }
 // A posted or uploaded video's run: an arcade event's (matchTitle), else a tour final's (matchTourTitle)
 exports.matchVideoTitle = title => exports.matchTitle(title) ?? exports.matchTourTitle(title)
